@@ -309,20 +309,33 @@ orbitals = ["dE"]
         cfg.require_respack("convert")
     assert main(["convert", str(conf)]) == 1
 
-    # The same Wannier settings from a separate file; its paths resolve from its own directory.
-    (tmp_path / "w").mkdir()
+    # RESPACK settings in their own file; its paths resolve from its own directory.
+    (tmp_path / "r").mkdir()
+    (tmp_path / "r" / "respack.toml").write_text("""
+[base]
+qe_nscf_save = "ibz/x.save"
+dir_wfn = "dir-wfn"
+dir_wan = "dir-wan"
+dir_model = "dir-model"
+qe2respack = "qe2respack.py"
+[preproc]
+nscf_template = "nscf.in"
+nscf_wannier_in = "nscf_wannier.in"
+wan_outdir = "wan"
+nbnd_wannier = 12
+smearing = "gaussian"
+degauss = 0.01
+""")
     text = conf.read_text()
-    wtext = text[text.index("[wannierberri]"):] + '[w90]\nband_kpt = "band.kpt"\n'
-    (tmp_path / "w" / "wannier.toml").write_text(wtext)
-    split = tmp_path / "split.toml"
-    split.write_text(text[:text.index("[wannierberri]")].replace(
-        'seedname = "wannier"', 'seedname = "wannier"\nwannier = "w/wannier.toml"'))
-    cfg2 = config_mod.load_config(split, validate_orbitals=False)
-    assert cfg2.projections == cfg.projections and cfg2.orbital_shells == cfg.orbital_shells
-    assert cfg2.w90_band_kpt == (tmp_path / "w" / "band.kpt").resolve()
-    split.write_text(split.read_text() + "[wannierberri]\nib_start = 1\nib_end = 2\n")
+    conf.write_text(text.replace('seedname = "wannier"', 'seedname = "wannier"\nrespack = "r/respack.toml"'))
+    cfg2 = config_mod.load_config(conf, validate_orbitals=False)
+    cfg2.require_respack("convert")
+    assert cfg2.dir_wfn == (tmp_path / "r" / "dir-wfn").resolve()
+    assert cfg2.wan_outdir == (tmp_path / "r" / "wan").resolve() and cfg2.nbnd_wannier == 12
+    assert cfg2.projections == cfg.projections
+    conf.write_text(conf.read_text() + '[preproc]\nnbnd_wannier = 13\n')
     with pytest.raises(ValueError, match="given both"):
-        config_mod.load_config(split, validate_orbitals=False)
+        config_mod.load_config(conf, validate_orbitals=False)
 
 
 def test_si_without_respack_matches_respack_mode(tmp_path, monkeypatch):

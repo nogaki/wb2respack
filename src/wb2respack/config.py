@@ -13,6 +13,8 @@ class ProjectionCfg:
     orbitals: tuple[str, ...]
 
 
+RESPACK_BASE_KEYS = ("qe_nscf_save", "dir_wfn", "dir_wan", "dir_model", "qe2respack")
+RESPACK_PATH_KEYS = RESPACK_BASE_KEYS + ("nscf_template", "nscf_wannier_in", "wan_outdir")
 # Needed by `pp` and `convert` only; `wannierise` runs without them (energies are then absolute).
 RESPACK_KEYS = (
     "qe_nscf_save", "dir_wfn", "dir_wan", "dir_model", "qe2respack",
@@ -107,18 +109,23 @@ def load_config(path, *, validate_orbitals: bool = True) -> Config:
     base = conf_path.parent
 
     b = _section(data, "base")
-    wbase = base
-    if "wannier" in b:
-        # [wannierberri] and [w90] may live in their own file, shared between runs.
-        wpath = _path(base, b["wannier"])
-        with wpath.open("rb") as f:
-            wdata = tomllib.load(f)
-        if set(wdata) - {"wannierberri", "w90"}:
-            raise ValueError(f"{wpath} may hold only [wannierberri] and [w90], found {sorted(wdata)}")
-        if set(wdata) & set(data):
-            raise ValueError(f"{sorted(set(wdata) & set(data))} given both in {conf_path} and {wpath}")
-        data = {**data, **wdata}
-        wbase = wpath.parent
+    if "respack" in b:
+        # RESPACK settings ([base] RESPACK keys, [preproc], [convert]) in their own file;
+        # its paths resolve from its own directory.
+        rpath = _path(base, b["respack"])
+        with rpath.open("rb") as f:
+            rdata = tomllib.load(f)
+        rb = rdata.get("base", {})
+        if set(rdata) - {"base", "preproc", "convert"} or set(rb) - set(RESPACK_BASE_KEYS):
+            raise ValueError(f"{rpath} may hold only RESPACK keys in [base], [preproc] and [convert]")
+        both = (set(rb) & set(b)) | (set(rdata) & set(data) - {"base"})
+        if both:
+            raise ValueError(f"{sorted(both)} given both in {conf_path} and {rpath}")
+        for sec in (rb, rdata.get("preproc", {})):
+            for k in set(sec) & set(RESPACK_PATH_KEYS):
+                sec[k] = str(_path(rpath.parent, sec[k]))
+        b = {**b, **rb}
+        data = {**data, **{k: v for k, v in rdata.items() if k != "base"}}
     p = data.get("preproc", {})
     w = _section(data, "wannierberri")
     c = data.get("convert", {})
@@ -202,7 +209,7 @@ def load_config(path, *, validate_orbitals: bool = True) -> Config:
         projections=tuple(projections),
         orbital_shells={k: tuple(v) for k, v in shells.items()},
         w90=w90 is not None,
-        w90_band_kpt=_path(wbase, w90["band_kpt"]) if w90 and "band_kpt" in w90 else None,
+        w90_band_kpt=opt_path(w90, "band_kpt") if w90 else None,
         overlap_unitarity_tol=float(c.get("overlap_unitarity_tol", 1e-4)),
         wfn_orthonorm_tol=float(c.get("wfn_orthonorm_tol", 1e-6)),
         projection_residual_tol=float(c.get("projection_residual_tol", 1e-3)),

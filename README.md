@@ -62,13 +62,11 @@ nscf run on the full k mesh, and window energies are absolute (eV, as in QE outp
 RESPACK is `spin=0`.
 
 ```toml
-# run.toml
+# wannier.toml  (run: wb2respack wannierise wannier.toml)
 [base]
-nscf_wannier_prefix = "../work/K2Cr3As3"   # outdir/prefix of the full-mesh nscf
+nscf_wannier_prefix = "work/K2Cr3As3"      # outdir/prefix of the full-mesh nscf
 seedname = "K2Cr3As3"
-wannier = "wannier.toml"                   # [wannierberri] and [w90] tables
 
-# wannier.toml
 [wannierberri]
 ib_start = 121
 ib_end = 130
@@ -93,6 +91,12 @@ orbitals = ["dA", "dE"]
 [w90]
 band_kpt = "../wannier/K2Cr3As3_band.kpt"   # optional: k list from Wannier90 bands_plot
 ```
+
+To use the same Wannier settings with RESPACK, put the RESPACK keys (`[base]` RESPACK
+keys, `[preproc]`, `[convert]`) in their own file and add `respack = "respack.toml"` to
+`[base]`. Every command (`pp`, `wannierise`, `convert`) then takes the Wannier file, and
+window energies become relative to the dir-wfn Fermi level. A single file holding
+everything, as in `samples/`, works as well.
 
 With `[w90]`, `wannierise` also writes `<seedname>.eig/.amn/.mmn` (and `.spn` for SOC)
 as Wannier90 text, `<seedname>_hr.dat`, and with `band_kpt` a `<seedname>_band.dat` in the
@@ -145,7 +149,7 @@ Relative paths are resolved from the directory of the TOML file.
 | `base.nscf_wannier_prefix` | full-BZ nscf `outdir/prefix` (no `.save`) |
 | `base.dir_wfn`, `dir_wan`, `dir_model` | RESPACK directories (needed by `pp` and `convert` only) |
 | `base.seedname` | prefix of `.chk.npz` and `.wb2respack.json` |
-| `base.wannier` | optional TOML file holding the `[wannierberri]` and `[w90]` tables (paths in it resolve from its own directory) |
+| `base.respack` | optional TOML file holding the RESPACK keys of `[base]`, `[preproc]` and `[convert]` (paths in it resolve from its own directory) |
 | `base.qe2respack` | path to RESPACK `qe2respack.py` |
 | `preproc.nscf_template` | nscf input used as template for `nscf_wannier.in` |
 | `preproc.wan_outdir` | outdir of the full-BZ run (must differ from the IBZ one) |
