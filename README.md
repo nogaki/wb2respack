@@ -159,6 +159,34 @@ Relative paths are resolved from the directory of the TOML file.
 | `[[wannierberri.projections]]` | `position_frac` and `orbitals` (WannierBerri names, e.g. `s`, `t2g`) |
 | `convert.*_tol` | quality-gate tolerances |
 
+### Iteration control (`[wannierberri.wannierise]`)
+
+WannierBerri runs disentanglement and localisation in one loop. Each iteration
+updates the disentangled subspace (Z matrix, mixed with the previous one by
+`mix_ratio_z`), applies one localisation rotation plus `localise_num_iter`
+gradient steps (default 0), and symmetrises the result (SAWF). There is no
+separate count for disentanglement and localisation.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `num_iter` | 1000 | Maximum number of iterations. |
+| `num_iter_converge` | 3 | Number of most recent iterations used for the convergence test. |
+| `conv_tol` | 1e-9 | The loop stops when the standard deviation of the Wannier centres (Å) and spreads (Å²) over the last `num_iter_converge` iterations is below this value. |
+
+- The loop stops at the first iteration after `num_iter_converge` that meets
+  the `conv_tol` test, and WannierBerri logs `Converged after N iterations`.
+- If the test never passes, the loop ends after `num_iter` iterations.
+  WannierBerri would still save the checkpoint. `wb2respack wannierise` saves
+  it only after a converged run and exits with an error otherwise. Set
+  `wannierberri.require_converged = false` to keep an unconverged result.
+- `num_iter` must be larger than `num_iter_converge + 1`; the config loader
+  rejects other values.
+- The test looks at centres and spreads, not at the change of the spread
+  functional. When centres are fixed by symmetry (for example `t2g` on one
+  site) only the spreads matter, and the loop can stop after
+  `num_iter_converge + 1` iterations. For slowly converging systems, lower
+  `conv_tol` or raise `num_iter_converge`.
+
 `PLAN.md` documents the file formats and conventions in detail.
 
 ## Tests
