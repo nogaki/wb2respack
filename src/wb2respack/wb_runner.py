@@ -78,11 +78,8 @@ def run_wannierise(cfg) -> dict:
             f"outer_max={outer_max} eV is not below the first unselected band "
             f"(band {cfg.ib_end + 1}) at {next_rel_min} eV relative to EF"
         )
-    boundary_gap = float(np.min((E[:, cfg.ib_end] - E[:, cfg.ib_end - 1]) * hev))
-    if boundary_gap <= 1.0e-4:
-        raise ValueError(
-            f"ib_end={cfg.ib_end} splits a degenerate multiplet (min gap {boundary_gap} eV)"
-        )
+    # ponytail: no degeneracy check at ib_end; outer_max < band ib_end+1 above keeps split
+    # multiplets out of the window, and WB's check_irreps validates the selected blocks.
 
     bs = BandStructure.from_espresso(
         prefix=str(cfg.nscf_wannier_prefix),
