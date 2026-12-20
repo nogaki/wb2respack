@@ -23,7 +23,7 @@
 
 ## 2. 一次ソースおよび実機確認で確定済みの規約
 
-### 2.1 RESPACK 出力規約（`/home/nogaki/local/src/RESPACK-20240804-dist/src`）
+### 2.1 RESPACK 出力規約（`<RESPACK-20240804 source>/src`）
 `./dir-wan/` の **5 ファイル** ＋ `./dir-model/` の **2 ファイル** を出力する：
 
 1. **`dir-wan/dat.ns-nb`**（`chiqw.F:885`, `m_rd_dat_wan.f90:26`）
@@ -155,7 +155,7 @@ dir_wfn = "./dir-wfn"
 dir_wan = "./dir-wan"
 dir_model = "./dir-model"
 seedname = "wannier"
-qe2respack = "/home/nogaki/local/app/respack/respack-20240804/bin/qe2respack.py"
+qe2respack = "<RESPACK bin>/qe2respack.py"
 
 [preproc]
 nscf_template = "./nscf.in"
@@ -221,7 +221,7 @@ wb2respack/
 
 ### Phase 0: 依存・JIT 動作確認
 - `gpaw` 遅延スタブ方式で `.venv` 無改変のまま `import irrep; import wannierberri`（Numba JIT 有効、`NUMBA_DISABLE_JIT` なし）が正常動作することを検証。
-- RESPACK 同梱 NC 擬ポテンシャル（`/home/nogaki/local/src/RESPACK-20240804-dist/sample/quantum-espresso/Si.fcc.6x6x6/PP/Si_ONCV_PBE-1.1.upf` および `SrVO3.sc.6x6x6/PP/{Sr,V,O}_ONCV_PBE-1.0.upf`）の存在を確認。
+- RESPACK 同梱 NC 擬ポテンシャル（`<RESPACK source>/sample/quantum-espresso/Si.fcc.6x6x6/PP/Si_ONCV_PBE-1.1.upf` および `SrVO3.sc.6x6x6/PP/{Sr,V,O}_ONCV_PBE-1.0.upf`）の存在を確認。
 
 ### Phase 1: コア実装（`config.py`, `respack_io.py`, `convert.py`）
 - **AC-1（Fortran 実機互換）**: 書き出した `dir-wan/`（5 ファイル）および `dir-model/`（`zvo_hr.dat`, `zvo_geom.dat`）を gfortran の小リーダー（RESPACK 同一 `read` 文・`(i5,i5,2f20.10)` 書式）で読み戻して数値一致。

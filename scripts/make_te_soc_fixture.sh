@@ -2,11 +2,11 @@
 # SOC fixture for the RESPACK-free mode: trigonal Te (P3_121) given with space_group/crystal_sg,
 # so the QE XML <input> has 1 atom and <output> has 3. Full-relativistic NC pseudopotential.
 #   scf (6x6x4) -> nscf on the full 4x4x3 mesh (nosym/noinv)
-# Usage: scripts/make_te_soc_fixture.sh [OUT_DIR]
+# Usage: scripts/make_te_soc_fixture.sh OUT_DIR
 set -euo pipefail
-OUT=${1:-/media/shared/kosuke/irflex-build/wb2respack-fixtures/te_soc}
-QE=/home/nogaki/local/app/qe/qe-7.5/bin
-PP=/home/nogaki/local/src/qe-7.5/external/wannier90/pseudo   # Te.rel-pbe-n-nc.UPF
+OUT=${1:?usage: $0 OUT_DIR}
+QE=${QE_BIN:?set QE_BIN}                      # directory with pw.x
+PP=${PSEUDO_DIR:?set PSEUDO_DIR}              # has Te.rel-pbe-n-nc.UPF (QE source: external/wannier90/pseudo)
 NP=${NP:-4}
 mkdir -p "$OUT" && cd "$OUT"
 

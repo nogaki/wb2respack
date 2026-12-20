@@ -2,13 +2,13 @@
 # Build a small real-data fixture (Si, Td-Si or SrVO3) for wb2respack tests and E2E.
 #   IBZ scf+nscf (high bands, diago_full_acc) -> qe2respack -> dir-wfn
 #   FBZ nscf_wannier on a [0,1) crystal k list (exercises G_shift != 0), nosym/noinv
-# Usage: scripts/make_si_fixture.sh [OUT_DIR] [Si|TdSi|SrVO3]
+# Usage: scripts/make_si_fixture.sh OUT_DIR [Si|TdSi|SrVO3]
 set -euo pipefail
-OUT=${1:-/media/shared/kosuke/irflex-build/wb2respack-fixtures/si}
+OUT=${1:?usage: $0 OUT_DIR [Si|TdSi|SrVO3]}
 KIND=${2:-Si}
-QE=/home/nogaki/local/app/qe/qe-7.5/bin
-SAMPLE=/home/nogaki/local/src/RESPACK-20240804-dist/sample/quantum-espresso
-Q2R=/home/nogaki/local/app/respack/respack-20240804/bin/qe2respack.py
+QE=${QE_BIN:?set QE_BIN}                      # directory with pw.x
+SAMPLE=${RESPACK_SRC:?set RESPACK_SRC}/sample/quantum-espresso   # RESPACK source tree (ONCV PP)
+Q2R=${RESPACK_BIN:?set RESPACK_BIN}/qe2respack.py
 PY=$(cd "$(dirname "$0")/.." && pwd)/.venv/bin/python
 NP=${NP:-4}
 # Si defaults

@@ -2,12 +2,12 @@
 # E2E check on the Si fixture: wb2respack (SAWF) vs RESPACK calc_wannier (MLWF).
 # Both describe the 4 Si valence bands with bond-centred orbitals, so onsite V/W
 # and |t_ij| (up to WF order) must agree. Prints the comparison; exit 1 on mismatch.
-# Usage: scripts/e2e_si_vs_calc_wannier.sh [WORK_DIR]
+# Usage: WB2RESPACK_FIXTURES=... RESPACK_BIN=... scripts/e2e_si_vs_calc_wannier.sh WORK_DIR
 set -euo pipefail
 REPO=$(cd "$(dirname "$0")/.." && pwd)
-W=${1:-/media/shared/kosuke/irflex-build/wb2respack-e2e-check}
-F=/media/shared/kosuke/irflex-build/wb2respack-fixtures/si
-B=/home/nogaki/local/app/respack/respack-20240804/bin
+W=${1:?usage: $0 WORK_DIR}
+F=${WB2RESPACK_FIXTURES:?set WB2RESPACK_FIXTURES}/si
+B=${RESPACK_BIN:?set RESPACK_BIN}
 PY=$REPO/.venv/bin/python
 ulimit -s unlimited || true; export OMP_NUM_THREADS=${OMP_NUM_THREADS:-8}
 rm -rf "$W"; mkdir -p "$W"/{wb,ref,run}

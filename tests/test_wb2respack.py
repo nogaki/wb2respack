@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -11,8 +12,9 @@ import pytest
 from wb2respack import config as config_mod
 from wb2respack import convert, qe, respack_io
 
-FIXTURES = Path("/media/shared/kosuke/irflex-build/wb2respack-fixtures")
-RESPACK_BIN = Path("/home/nogaki/local/app/respack/respack-20240804/bin")
+# Real-data tests skip unless these point to the fixtures (scripts/make_*_fixture.sh) and RESPACK.
+FIXTURES = Path(os.environ.get("WB2RESPACK_FIXTURES", "/nonexistent"))
+RESPACK_BIN = Path(os.environ.get("RESPACK_BIN", "/nonexistent"))
 Q2R = RESPACK_BIN / "qe2respack.py"
 
 

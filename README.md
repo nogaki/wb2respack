@@ -164,11 +164,14 @@ Relative paths are resolved from the directory of the TOML file.
 ## Tests
 
 ```sh
-.venv/bin/python -m pytest tests -q          # unit + real-fixture tests
-scripts/make_si_fixture.sh                    # regenerate the Si fixture
-scripts/e2e_si_vs_calc_wannier.sh             # compare with RESPACK calc_wannier
-scripts/make_te_soc_fixture.sh                # SOC + crystal_sg fixture (Te) for the RESPACK-free mode
+export WB2RESPACK_FIXTURES=/path/to/fixtures RESPACK_BIN=/path/to/respack/bin
+export QE_BIN=/path/to/qe/bin RESPACK_SRC=/path/to/RESPACK-src
+scripts/make_si_fixture.sh $WB2RESPACK_FIXTURES/si                     # Si fixture
+scripts/make_si_fixture.sh $WB2RESPACK_FIXTURES/tdsi TdSi              # Td-Si fixture
+PSEUDO_DIR=/path/to/qe-src/external/wannier90/pseudo \
+  scripts/make_te_soc_fixture.sh $WB2RESPACK_FIXTURES/te_soc           # SOC + crystal_sg fixture (Te)
+.venv/bin/python -m pytest tests -q                                    # unit + real-fixture tests
+scripts/e2e_si_vs_calc_wannier.sh /tmp/e2e                             # compare with RESPACK calc_wannier
 ```
 
-The tests and scripts use fixtures under `/media/shared/kosuke/irflex-build/`;
-edit the paths at the top of each script for another machine.
+Real-fixture tests are skipped when `WB2RESPACK_FIXTURES` (or `RESPACK_BIN`) is unset.
