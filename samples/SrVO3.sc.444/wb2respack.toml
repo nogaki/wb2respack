@@ -1,0 +1,36 @@
+# wb2respack config: SrVO3 V-t2g (3 orbitals), SAWF with frozen + outer windows.
+# t2g = bands 21-23; eg (bands 24-) starts inside the outer window, so the
+# disentanglement step is active. Relative paths are resolved from this file.
+[base]
+qe_nscf_save = "work/ibz/srvo3.save"
+nscf_wannier_prefix = "work/wan/srvo3"
+dir_wfn = "dir-wfn"
+dir_wan = "dir-wan"
+dir_model = "dir-model"
+seedname = "wannier"
+qe2respack = "qe2respack.py"
+
+[preproc]
+nscf_template = "nscf.in"
+nscf_wannier_in = "nscf_wannier.in"
+wan_outdir = "work/wan"
+nbnd_wannier = 36                       # >= ib_end + 8
+smearing = "gaussian"
+degauss = 0.02
+
+[wannierberri]
+ib_start = 21
+ib_end = 28
+
+[wannierberri.wannierise]
+sitesym = true
+froz_min = -1.1                         # eV relative to EF
+froz_max = 1.1
+outer_min = -1.684
+outer_max = 1.516
+
+[[wannierberri.projections]]
+position_frac = [0.5, 0.5, 0.5]         # V site
+orbitals = ["t2g"]
+
+[convert]

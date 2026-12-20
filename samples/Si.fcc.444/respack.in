@@ -1,0 +1,6 @@
+&param_chiqw
+N_CALC_BAND=30, Ecut_for_eps=2.0, Num_freq_grid=20, flg_cRPA=1, Max_excitation_energy=20.0,
+/
+&param_calc_int
+calc_ifreq=1,
+/

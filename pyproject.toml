@@ -7,7 +7,7 @@ name = "wb2respack"
 version = "0.1.0"
 description = "Convert WannierBerri SAWF wannierisation (QE, spin=0) to RESPACK inputs"
 requires-python = ">=3.10"
-dependencies = ["numpy", "scipy", "wannierberri", "irrep"]
+dependencies = ["numpy", "scipy", "wannierberri[symmetry]>=26.12", "irrep>=3.4", "numba"]
 
 [project.scripts]
 wb2respack = "wb2respack.cli:main"

@@ -1,0 +1,39 @@
+# wb2respack config: Si valence bands (4 bonding orbitals, SAWF on bond centres).
+# Relative paths are resolved from this file's directory.
+[base]
+qe_nscf_save = "work/ibz/si.save"       # IBZ nscf (many bands) -> dir-wfn for RESPACK
+nscf_wannier_prefix = "work/wan/si"     # FBZ nscf_wannier written by `wb2respack pp`
+dir_wfn = "dir-wfn"
+dir_wan = "dir-wan"
+dir_model = "dir-model"
+seedname = "wannier"
+qe2respack = "qe2respack.py"            # RESPACK util/qe2respack/qe2respack.py
+
+[preproc]
+nscf_template = "nscf.in"
+nscf_wannier_in = "nscf_wannier.in"
+wan_outdir = "work/wan"
+nbnd_wannier = 16                       # >= ib_end + 8
+smearing = "gaussian"                   # used only if the template uses tetrahedra
+degauss = 0.01
+
+[wannierberri]
+ib_start = 1                            # 1-based band range passed to WannierBerri
+ib_end = 4
+
+[wannierberri.wannierise]               # forwarded to wannierberri.wannierise()
+sitesym = true
+froz_min = -100.0                       # eV relative to EF of dir-wfn
+froz_max = 0.5
+outer_min = -100.0
+outer_max = 0.5
+
+[[wannierberri.projections]]
+position_frac = [0.125, 0.125, 0.125]   # bond centre; SAWF generates the orbit
+orbitals = ["s"]
+
+[convert]                               # quality gates (defaults shown)
+overlap_unitarity_tol = 1e-4
+wfn_orthonorm_tol = 1e-6
+projection_residual_tol = 1e-3
+hamiltonian_tol_ha = 3e-6

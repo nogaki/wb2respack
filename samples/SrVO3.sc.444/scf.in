@@ -1,0 +1,26 @@
+&control
+  calculation='scf', prefix='srvo3', pseudo_dir='./PP/', outdir='./work/ibz/'
+/
+&system
+  ibrav=0, celldm(1)=7.2613, nat=5, ntyp=3, ecutwfc=60.0, nbnd=30,
+  occupations='smearing', smearing='gaussian', degauss=0.02
+/
+&electrons
+  conv_thr=1d-10, diago_full_acc=.true.
+/
+ATOMIC_SPECIES
+ Sr 87.62  Sr_ONCV_PBE-1.0.upf
+ V  50.942 V_ONCV_PBE-1.0.upf
+ O  15.999 O_ONCV_PBE-1.0.upf
+CELL_PARAMETERS {alat}
+ 1.0 0.0 0.0
+ 0.0 1.0 0.0
+ 0.0 0.0 1.0
+ATOMIC_POSITIONS {crystal}
+ Sr 0.0 0.0 0.0
+ V  0.5 0.5 0.5
+ O  0.5 0.0 0.5
+ O  0.5 0.5 0.0
+ O  0.0 0.5 0.5
+K_POINTS {automatic}
+ 4 4 4 0 0 0
