@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "wb2respack"
+version = "0.1.0"
+description = "Convert WannierBerri SAWF wannierisation (QE, spin=0) to RESPACK inputs"
+requires-python = ">=3.10"
+dependencies = ["numpy", "scipy", "wannierberri", "irrep"]
+
+[project.scripts]
+wb2respack = "wb2respack.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
