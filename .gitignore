@@ -1,0 +1,7 @@
+.venv/
+wannierberri.log
+wannierberri.out
+__pycache__/
+*.egg-info/
+.audit/
+todo.md
