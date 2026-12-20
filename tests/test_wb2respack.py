@@ -89,7 +89,7 @@ def test_synthetic_gauge_covariance_and_rejections(tmp_path):
         qe.check_fingerprint(meta, save)
 
 
-def _write_config(tmp_path: Path, fixture: Path, name: str) -> Path:
+def _write_config(tmp_path: Path, fixture: Path, name: str, extra: str = "") -> Path:
     conf = tmp_path / "wb2respack.toml"
     conf.write_text(
         f"""
@@ -137,7 +137,7 @@ overlap_unitarity_tol = 1e-4
 wfn_orthonorm_tol = 1e-6
 projection_residual_tol = 1e-3
 hamiltonian_tol_ha = 3e-6
-"""
+""" + extra
     )
     return conf
 
@@ -179,7 +179,8 @@ def test_real_fixture_wannierise_and_convert(name, tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("NUMBA_CACHE_DIR", str(tmp_path / ".numba_cache"))
 
-    conf = _write_config(tmp_path, fixture, name)
+    kpt = _write_band_kpt(tmp_path)
+    conf = _write_config(tmp_path, fixture, name, f'\n[w90]\nband_kpt = "{kpt}"\n')
     cfg = config_mod.load_config(conf, validate_orbitals=False)
     from wb2respack import wb_runner
 
@@ -215,3 +216,194 @@ def test_real_fixture_wannierise_and_convert(name, tmp_path, monkeypatch):
     assert np.allclose(rb["center_1"][:3], expected_c1, atol=1e-8)
     assert np.isfinite(rb["hmat_sum"][0]) and rb["hmat_sum"][0] > 0
     assert np.isfinite(rb["hmat00_1_1"]).all()
+
+    # Wannier90-format outputs: all four bands are frozen, so _band.dat reproduces DFT (absolute eV).
+    _check_band_dat_gamma(tmp_path / "wannier", fixture / "tmp_wan" / "si.save", 1, 4)
+    for ext in (".eig", ".amn", ".mmn", "_hr.dat"):
+        assert (tmp_path / ("wannier" + ext)).is_file()
+
+
+def _write_band_kpt(tmp_path: Path) -> Path:
+    kpt = tmp_path / "band.kpt"
+    kpt.write_text("3\n0.0 0.0 0.0 1.0\n0.25 0.0 0.0 1.0\n0.5 0.0 0.0 1.0\n")
+    return kpt
+
+
+def _read_band_dat(path: Path) -> np.ndarray:
+    """(nband, nk, 2) from a Wannier90 _band.dat."""
+    blocks = path.read_text().strip().split("\n  \n")
+    return np.array([np.loadtxt(b.splitlines()) for b in blocks])
+
+
+def _check_band_dat_gamma(seed: Path, save: Path, ib_start: int, ib_end: int) -> np.ndarray:
+    import irrep.gvectors
+
+    bands = _read_band_dat(Path(str(seed) + "_band.dat"))
+    info = qe.parse_xml_info(save, allow_noncolin=True)
+    ik = int(np.argmin(np.linalg.norm(info.k_frac - np.rint(info.k_frac), axis=1)))
+    dft = np.array(info.eig_ha[ik][ib_start - 1:ib_end]) * irrep.gvectors.Hartree_eV
+    assert np.allclose(np.sort(bands[:, 0, 1]), dft, atol=2e-6), (bands[:, 0, 1], dft)
+    return bands
+
+
+def test_register_orbital_shells():
+    from wb2respack import ensure_gpaw_stub, register_orbital_shells
+
+    ensure_gpaw_stub()
+    from wannierberri.symmetry.orbitals import num_orbitals
+
+    register_orbital_shells({"dE_test": ["dx2-y2", "dxy"]})
+    register_orbital_shells({"dE_test": ["dx2-y2", "dxy"], "dz2_test": ["dz2"]})  # idempotent
+    assert num_orbitals("dz2_test;dE_test") == 3
+    with pytest.raises(AssertionError):
+        register_orbital_shells({"t2g": ["dz2"]})  # clashes with WannierBerri's own t2g
+
+
+def test_output_structure_reads_expanded_cell(tmp_path):
+    save = tmp_path / "x.save"
+    save.mkdir()
+    cell = "<cell><a1>2 0 0</a1><a2>0 2 0</a2><a3>0 0 2</a3></cell>"
+    (save / "data-file-schema.xml").write_text(
+        f"""<root><input><atomic_structure>{cell}<atomic_positions>
+<atom name="Te">0 0 0</atom></atomic_positions></atomic_structure></input>
+<output><magnetization><noncolin>true</noncolin></magnetization><atomic_structure>{cell}<atomic_positions>
+<atom name="Te">0 0 0</atom><atom name="Te">1 1 1</atom></atomic_positions></atomic_structure></output></root>"""
+    )
+    lattice, pos, names = qe.output_structure(save)
+    assert names == ["Te", "Te"]
+    assert np.allclose(pos, [[0, 0, 0], [0.5, 0.5, 0.5]])
+    assert qe.is_noncolin(save)
+
+
+def test_fortran_e16_8():
+    from wb2respack.w90 import fortran_e16_8
+
+    assert fortran_e16_8(0.0) == "  0.00000000E+00"
+    assert fortran_e16_8(8.4808135) == "  0.84808135E+01"
+    assert fortran_e16_8(0.0036337034) == "  0.36337034E-02"
+    assert fortran_e16_8(-12.3456789) == " -0.12345679E+02"
+    assert fortran_e16_8(9.999999999) == "  0.10000000E+02"
+
+
+def test_config_without_respack_keys(tmp_path):
+    from wb2respack.cli import main
+
+    conf = tmp_path / "c.toml"
+    conf.write_text("""
+[base]
+nscf_wannier_prefix = "work/x"
+seedname = "wannier"
+[wannierberri]
+ib_start = 1
+ib_end = 4
+orbital_shells = { dE = ["dx2-y2", "dxy"] }
+[[wannierberri.projections]]
+position_frac = [0, 0, 0]
+orbitals = ["dE"]
+""")
+    cfg = config_mod.load_config(conf, validate_orbitals=False)
+    assert cfg.dir_wfn is None and not cfg.w90 and cfg.orbital_shells == {"dE": ("dx2-y2", "dxy")}
+    with pytest.raises(ValueError, match="RESPACK keys"):
+        cfg.require_respack("convert")
+    assert main(["convert", str(conf)]) == 1
+
+    # The same Wannier settings from a separate file; its paths resolve from its own directory.
+    (tmp_path / "w").mkdir()
+    text = conf.read_text()
+    wtext = text[text.index("[wannierberri]"):] + '[w90]\nband_kpt = "band.kpt"\n'
+    (tmp_path / "w" / "wannier.toml").write_text(wtext)
+    split = tmp_path / "split.toml"
+    split.write_text(text[:text.index("[wannierberri]")].replace(
+        'seedname = "wannier"', 'seedname = "wannier"\nwannier = "w/wannier.toml"'))
+    cfg2 = config_mod.load_config(split, validate_orbitals=False)
+    assert cfg2.projections == cfg.projections and cfg2.orbital_shells == cfg.orbital_shells
+    assert cfg2.w90_band_kpt == (tmp_path / "w" / "band.kpt").resolve()
+    split.write_text(split.read_text() + "[wannierberri]\nib_start = 1\nib_end = 2\n")
+    with pytest.raises(ValueError, match="given both"):
+        config_mod.load_config(split, validate_orbitals=False)
+
+
+def test_si_without_respack_matches_respack_mode(tmp_path, monkeypatch):
+    """Absolute-energy mode (no dir-wfn) gives the same bands as the RESPACK mode."""
+    fixture = FIXTURES / "si"
+    if not fixture.is_dir():
+        pytest.skip(f"fixture not available: {fixture}")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NUMBA_CACHE_DIR", str(tmp_path / ".numba_cache"))
+    from wb2respack import wb_runner
+
+    kpt = _write_band_kpt(tmp_path)
+    a = tmp_path / "a"
+    a.mkdir()
+    cfg = config_mod.load_config(_write_config(a, fixture, "si", f'\n[w90]\nband_kpt = "{kpt}"\n'))
+    wb_runner.run_wannierise(cfg)
+    ef = respack_io.read_bandcalc(fixture / "dir-wfn")[1] * 27.211386245988
+    conf = tmp_path / "b.toml"
+    conf.write_text(f"""
+[base]
+nscf_wannier_prefix = "{fixture / 'tmp_wan' / 'si'}"
+seedname = "{tmp_path / 'b'}"
+[wannierberri]
+ib_start = 1
+ib_end = 4
+[wannierberri.wannierise]
+froz_min = {ef - 100}
+froz_max = {ef + 0.5}
+outer_min = {ef - 100}
+outer_max = {ef + 0.5}
+num_iter = 1000
+conv_tol = 1e-9
+[[wannierberri.projections]]
+position_frac = [0.125, 0.125, 0.125]
+orbitals = ["s"]
+[w90]
+band_kpt = "{kpt}"
+""")
+    meta = wb_runner.run_wannierise(config_mod.load_config(conf))
+    assert meta["ef_ev"] == 0.0
+    band_a = _read_band_dat(a / "wannier_band.dat")
+    band_b = _check_band_dat_gamma(tmp_path / "b", fixture / "tmp_wan" / "si.save", 1, 4)
+    assert np.allclose(band_a, band_b, atol=1e-5)
+
+
+def test_te_soc_space_group_input_without_respack(tmp_path, monkeypatch):
+    """SOC + `crystal_sg` input (XML <input> has 1 of 3 atoms), RESPACK-free, with time reversal."""
+    fixture = FIXTURES / "te_soc"
+    if not fixture.is_dir():
+        pytest.skip(f"fixture not available: {fixture} (scripts/make_te_soc_fixture.sh)")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NUMBA_CACHE_DIR", str(tmp_path / ".numba_cache"))
+    from wb2respack import wb_runner
+
+    save = fixture / "tmp" / "te.save"
+    pos = qe.output_structure(save)[1][0]
+    kpt = _write_band_kpt(tmp_path)
+    conf = tmp_path / "te.toml"
+    conf.write_text(f"""
+[base]
+nscf_wannier_prefix = "{fixture / 'tmp' / 'te'}"
+seedname = "{tmp_path / 'te'}"
+[wannierberri]
+ib_start = 7
+ib_end = 24
+include_TR = true
+[wannierberri.wannierise]
+froz_min = -1.0
+froz_max = 9.5
+outer_min = -1.0
+outer_max = 9.5
+num_iter = 1000
+conv_tol = 1e-9
+localise = false
+[[wannierberri.projections]]
+position_frac = {list(map(float, pos))}
+orbitals = ["p"]
+[w90]
+band_kpt = "{kpt}"
+""")
+    meta = wb_runner.run_wannierise(config_mod.load_config(conf))
+    assert meta["spinor"] is True and meta["num_wann"] == 18
+    assert meta["spacegroup_size"] == 12  # P3_121 (6 ops) x time reversal
+    assert meta["convergence"]["converged"] is True
+    _check_band_dat_gamma(tmp_path / "te", save, 7, 24)
+    assert (tmp_path / "te.spn").is_file()

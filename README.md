@@ -11,6 +11,10 @@ with WannierBerri in place of Wannier90, and it is pure Python.
 Scope: Quantum ESPRESSO with norm-conserving pseudopotentials, non-spin-polarised
 (`nspin=1`, RESPACK `spin=0`), Gamma-centred uniform k mesh.
 
+`wb2respack wannierise` also runs on its own, without RESPACK (see
+[Without RESPACK](#without-respack)). That mode also accepts SOC (`noncolin`) runs and
+writes Wannier90-format files.
+
 ## Install
 
 ```sh
@@ -48,6 +52,56 @@ basis that RESPACK uses.
   wavefunctions, then checks orthonormality, the projection onto the `dir-wfn`
   bands and the Hamiltonian at every k point. It replaces `dir-wan/` only if
   every check passes.
+
+## Without RESPACK
+
+Leave out the RESPACK keys (`qe_nscf_save`, `dir_wfn`, `dir_wan`, `dir_model`,
+`qe2respack` and the `[preproc]` table). Then only `wannierise` runs. It needs one QE
+nscf run on the full k mesh, and window energies are absolute (eV, as in QE output). SOC
+(`noncolin`, `lspinorb`) runs are accepted here; `convert` still rejects them because
+RESPACK is `spin=0`.
+
+```toml
+# run.toml
+[base]
+nscf_wannier_prefix = "../work/K2Cr3As3"   # outdir/prefix of the full-mesh nscf
+seedname = "K2Cr3As3"
+wannier = "wannier.toml"                   # [wannierberri] and [w90] tables
+
+# wannier.toml
+[wannierberri]
+ib_start = 121
+ib_end = 130
+include_TR = true
+orbital_shells = { dA = ["dz2"], dE = ["dx2-y2", "dxy"] }   # irreps of the -6m2 site
+
+[wannierberri.wannierise]
+froz_min = 9.07
+froz_max = 9.70
+outer_min = 8.48
+outer_max = 9.70
+localise = false
+
+[[wannierberri.projections]]
+position_frac = [0.0, 0.0, 0.0]
+orbitals = ["dA", "dE"]
+
+[[wannierberri.projections]]
+position_frac = [0.0, 0.0, 0.5]
+orbitals = ["dA", "dE"]
+
+[w90]
+band_kpt = "../wannier/K2Cr3As3_band.kpt"   # optional: k list from Wannier90 bands_plot
+```
+
+With `[w90]`, `wannierise` also writes `<seedname>.eig/.amn/.mmn` (and `.spn` for SOC)
+as Wannier90 text, `<seedname>_hr.dat`, and with `band_kpt` a `<seedname>_band.dat` in the
+Wannier90 `bands_plot` format. These energies are absolute in both modes. Each text file
+is read back with WannierBerri's reader and compared with the data in memory.
+
+The space group is built from the expanded atoms in the QE XML `<output>`, so runs with
+`space_group` / `crystal_sg` input work (irrep alone reads the inequivalent atoms of
+`<input>` only).
 
 ## Samples
 
@@ -89,15 +143,19 @@ Relative paths are resolved from the directory of the TOML file.
 |---|---|
 | `base.qe_nscf_save` | IBZ nscf `.save` directory (source of `dir-wfn/`) |
 | `base.nscf_wannier_prefix` | full-BZ nscf `outdir/prefix` (no `.save`) |
-| `base.dir_wfn`, `dir_wan`, `dir_model` | RESPACK directories |
+| `base.dir_wfn`, `dir_wan`, `dir_model` | RESPACK directories (needed by `pp` and `convert` only) |
 | `base.seedname` | prefix of `.chk.npz` and `.wb2respack.json` |
+| `base.wannier` | optional TOML file holding the `[wannierberri]` and `[w90]` tables (paths in it resolve from its own directory) |
 | `base.qe2respack` | path to RESPACK `qe2respack.py` |
 | `preproc.nscf_template` | nscf input used as template for `nscf_wannier.in` |
 | `preproc.wan_outdir` | outdir of the full-BZ run (must differ from the IBZ one) |
 | `preproc.nbnd_wannier` | bands in the full-BZ run, at least `ib_end + 8` |
 | `preproc.smearing`, `degauss` | replace tetrahedra occupations in the full-BZ run |
 | `wannierberri.ib_start`, `ib_end` | 1-based band range given to WannierBerri |
-| `wannierberri.wannierise.*` | passed to `wannierberri.wannierise`; energies in eV relative to the Fermi level of `dir-wfn` |
+| `wannierberri.wannierise.*` | passed to `wannierberri.wannierise`; energies in eV relative to the Fermi level of `dir-wfn`, absolute without `dir_wfn` |
+| `wannierberri.include_TR` | add time reversal to the symmetry group (default `false`) |
+| `wannierberri.orbital_shells` | extra orbital shells, name -> list of WannierBerri orbitals (e.g. `dE = ["dx2-y2", "dxy"]`) |
+| `w90.band_kpt` | Wannier90 `_band.kpt` file; writes `<seedname>_band.dat` |
 | `[[wannierberri.projections]]` | `position_frac` and `orbitals` (WannierBerri names, e.g. `s`, `t2g`) |
 | `convert.*_tol` | quality-gate tolerances |
 
@@ -109,6 +167,7 @@ Relative paths are resolved from the directory of the TOML file.
 .venv/bin/python -m pytest tests -q          # unit + real-fixture tests
 scripts/make_si_fixture.sh                    # regenerate the Si fixture
 scripts/e2e_si_vs_calc_wannier.sh             # compare with RESPACK calc_wannier
+scripts/make_te_soc_fixture.sh                # SOC + crystal_sg fixture (Te) for the RESPACK-free mode
 ```
 
 The tests and scripts use fixtures under `/media/shared/kosuke/irflex-build/`;

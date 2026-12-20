@@ -13,32 +13,48 @@ class ProjectionCfg:
     orbitals: tuple[str, ...]
 
 
+# Needed by `pp` and `convert` only; `wannierise` runs without them (energies are then absolute).
+RESPACK_KEYS = (
+    "qe_nscf_save", "dir_wfn", "dir_wan", "dir_model", "qe2respack",
+    "nscf_template", "nscf_wannier_in", "wan_outdir", "nbnd_wannier", "smearing", "degauss",
+)
+
+
 @dataclass(frozen=True)
 class Config:
     base_dir: Path
-    qe_nscf_save: Path
     nscf_wannier_prefix: Path
-    dir_wfn: Path
-    dir_wan: Path
-    dir_model: Path
     seedname: Path
-    qe2respack: Path
-    nscf_template: Path
-    nscf_wannier_in: Path
-    wan_outdir: Path
-    nbnd_wannier: int
-    smearing: str
-    degauss: float
+    qe_nscf_save: Path | None
+    dir_wfn: Path | None
+    dir_wan: Path | None
+    dir_model: Path | None
+    qe2respack: Path | None
+    nscf_template: Path | None
+    nscf_wannier_in: Path | None
+    wan_outdir: Path | None
+    nbnd_wannier: int | None
+    smearing: str | None
+    degauss: float | None
     ib_start: int
     ib_end: int
     ecut_sym: float
     require_converged: bool
+    include_TR: bool
     wannierise: dict
     projections: tuple[ProjectionCfg, ...]
+    orbital_shells: dict
+    w90: bool
+    w90_band_kpt: Path | None
     overlap_unitarity_tol: float
     wfn_orthonorm_tol: float
     projection_residual_tol: float
     hamiltonian_tol_ha: float
+
+    def require_respack(self, command: str) -> None:
+        missing = [k for k in RESPACK_KEYS if getattr(self, k) is None]
+        if missing:
+            raise ValueError(f"`{command}` needs the RESPACK keys {missing} in [base]/[preproc]")
 
 
 def _path(base: Path, value) -> Path:
@@ -64,14 +80,18 @@ def _req(sec: dict, key: str, secname: str):
     return sec[key]
 
 
-def _validate_orbitals(projections) -> None:
+def _validate_orbitals(projections, orbital_shells) -> None:
     """Validate orbital shell names with WannierBerri's own registry."""
-    from . import ensure_gpaw_stub, ensure_numba_cache
+    from . import ensure_gpaw_stub, ensure_numba_cache, register_orbital_shells
 
     ensure_gpaw_stub()
     ensure_numba_cache()
     from wannierberri.symmetry.orbitals import num_orbitals
 
+    try:
+        register_orbital_shells(orbital_shells)
+    except Exception as exc:
+        raise ValueError(f"invalid wannierberri.orbital_shells: {exc}") from exc
     for proj in projections:
         for orb in proj.orbitals:
             try:
@@ -87,9 +107,27 @@ def load_config(path, *, validate_orbitals: bool = True) -> Config:
     base = conf_path.parent
 
     b = _section(data, "base")
-    p = _section(data, "preproc")
+    wbase = base
+    if "wannier" in b:
+        # [wannierberri] and [w90] may live in their own file, shared between runs.
+        wpath = _path(base, b["wannier"])
+        with wpath.open("rb") as f:
+            wdata = tomllib.load(f)
+        if set(wdata) - {"wannierberri", "w90"}:
+            raise ValueError(f"{wpath} may hold only [wannierberri] and [w90], found {sorted(wdata)}")
+        if set(wdata) & set(data):
+            raise ValueError(f"{sorted(set(wdata) & set(data))} given both in {conf_path} and {wpath}")
+        data = {**data, **wdata}
+        wbase = wpath.parent
+    p = data.get("preproc", {})
     w = _section(data, "wannierberri")
-    c = _section(data, "convert")
+    c = data.get("convert", {})
+    w90 = data.get("w90")
+    if not all(isinstance(x, dict) for x in (p, c, w90 or {})):
+        raise ValueError("[preproc], [convert] and [w90] must be tables")
+
+    def opt_path(sec, key):
+        return _path(base, sec[key]) if key in sec else None
 
     seedname_raw = _req(b, "seedname", "base")
     seedname = _path(base, seedname_raw)
@@ -100,9 +138,15 @@ def load_config(path, *, validate_orbitals: bool = True) -> Config:
     ib_end = int(_req(w, "ib_end", "wannierberri"))
     if ib_start < 1 or ib_end < ib_start:
         raise ValueError("require 1 <= ib_start <= ib_end")
-    nbnd_wannier = int(_req(p, "nbnd_wannier", "preproc"))
-    if nbnd_wannier < ib_end + 8:
+    nbnd_wannier = int(p["nbnd_wannier"]) if "nbnd_wannier" in p else None
+    if nbnd_wannier is not None and nbnd_wannier < ib_end + 8:
         raise ValueError(f"nbnd_wannier={nbnd_wannier} must be >= ib_end+8={ib_end + 8}")
+
+    shells = w.get("orbital_shells", {})
+    if not isinstance(shells, dict) or not all(
+        isinstance(v, list) and v and all(isinstance(o, str) for o in v) for v in shells.values()
+    ):
+        raise ValueError("wannierberri.orbital_shells must map names to non-empty lists of orbital names")
 
     wsec = w.get("wannierise", {})
     if not isinstance(wsec, dict):
@@ -136,25 +180,29 @@ def load_config(path, *, validate_orbitals: bool = True) -> Config:
 
     cfg = Config(
         base_dir=base,
-        qe_nscf_save=_path(base, _req(b, "qe_nscf_save", "base")),
         nscf_wannier_prefix=_path(base, _req(b, "nscf_wannier_prefix", "base")),
-        dir_wfn=_path(base, _req(b, "dir_wfn", "base")),
-        dir_wan=_path(base, _req(b, "dir_wan", "base")),
-        dir_model=_path(base, _req(b, "dir_model", "base")),
         seedname=seedname,
-        qe2respack=_path(base, _req(b, "qe2respack", "base")),
-        nscf_template=_path(base, _req(p, "nscf_template", "preproc")),
-        nscf_wannier_in=_path(base, _req(p, "nscf_wannier_in", "preproc")),
-        wan_outdir=_path(base, _req(p, "wan_outdir", "preproc")),
+        qe_nscf_save=opt_path(b, "qe_nscf_save"),
+        dir_wfn=opt_path(b, "dir_wfn"),
+        dir_wan=opt_path(b, "dir_wan"),
+        dir_model=opt_path(b, "dir_model"),
+        qe2respack=opt_path(b, "qe2respack"),
+        nscf_template=opt_path(p, "nscf_template"),
+        nscf_wannier_in=opt_path(p, "nscf_wannier_in"),
+        wan_outdir=opt_path(p, "wan_outdir"),
         nbnd_wannier=nbnd_wannier,
-        smearing=str(_req(p, "smearing", "preproc")),
-        degauss=float(_req(p, "degauss", "preproc")),
+        smearing=str(p["smearing"]) if "smearing" in p else None,
+        degauss=float(p["degauss"]) if "degauss" in p else None,
         ib_start=ib_start,
         ib_end=ib_end,
         ecut_sym=float(w.get("ecut_sym", 100.0)),
         require_converged=bool(w.get("require_converged", True)),
+        include_TR=bool(w.get("include_TR", False)),
         wannierise=dict(wsec),
         projections=tuple(projections),
+        orbital_shells={k: tuple(v) for k, v in shells.items()},
+        w90=w90 is not None,
+        w90_band_kpt=_path(wbase, w90["band_kpt"]) if w90 and "band_kpt" in w90 else None,
         overlap_unitarity_tol=float(c.get("overlap_unitarity_tol", 1e-4)),
         wfn_orthonorm_tol=float(c.get("wfn_orthonorm_tol", 1e-6)),
         projection_residual_tol=float(c.get("projection_residual_tol", 1e-3)),
@@ -171,5 +219,5 @@ def load_config(path, *, validate_orbitals: bool = True) -> Config:
             raise ValueError(f"convert.{tol_name} must be > 0")
 
     if validate_orbitals:
-        _validate_orbitals(cfg.projections)
+        _validate_orbitals(cfg.projections, cfg.orbital_shells)
     return cfg

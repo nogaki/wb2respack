@@ -32,3 +32,13 @@ def ensure_numba_cache():
         (Path.home() / ".cache" / "numba").mkdir(parents=True, exist_ok=True)
     except OSError:
         os.environ["NUMBA_CACHE_DIR"] = str(Path(tempfile.gettempdir()) / "wb2respack-numba-cache")
+
+
+def register_orbital_shells(shells: dict) -> None:
+    """Register extra WannierBerri orbital shells, e.g. {"dE": ["dx2-y2", "dxy"]} for a site-symmetry irrep."""
+    from wannierberri.symmetry import orbitals
+
+    for name, orbs in shells.items():
+        if orbitals.orbitals_sets_dic.get(name) == list(orbs):
+            continue  # already registered by an earlier call in this process
+        orbitals.register_hybrid(name, orb_names=list(orbs))

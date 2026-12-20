@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import ensure_gpaw_stub, ensure_numba_cache
+from . import ensure_gpaw_stub, ensure_numba_cache, register_orbital_shells
 from . import qe, respack_io
 
 
@@ -35,6 +35,8 @@ def run_wannierise(cfg) -> dict:
     import irrep.gvectors
     import wannierberri as wb
     from irrep.bandstructure import BandStructure
+    from irrep.spacegroup import SpaceGroup
+    from irrep.utility import BOHR
     from wannierberri.symmetry import orbitals as sym_orbitals
     from wannierberri.symmetry.projections import Projection, ProjectionsSet
     from wannierberri.symmetry.sawf import IrrepsIncompatibleError
@@ -48,6 +50,7 @@ def run_wannierise(cfg) -> dict:
         if nnkp.exists():
             raise RuntimeError(f"stray Wannier90 .nnkp file detected: {nnkp} (remove it)")
 
+    register_orbital_shells(cfg.orbital_shells)
     # Validate projection orbital names with WannierBerri's registry.
     for proj in cfg.projections:
         for orb in proj.orbitals:
@@ -56,17 +59,23 @@ def run_wannierise(cfg) -> dict:
             except Exception as exc:
                 raise ValueError(f"unknown projection orbital {orb!r}: {exc}") from exc
 
-    dw = respack_io.load_dir_wfn(cfg.dir_wfn)
-    _ecut_line1, ef_ha, _etot = respack_io.read_bandcalc(cfg.dir_wfn)
     hev = float(irrep.gvectors.Hartree_eV)
+    save_dir = Path(str(cfg.nscf_wannier_prefix) + ".save")
+    spinor = qe.is_noncolin(save_dir)
+    if cfg.dir_wfn is None:
+        ef_ha = 0.0  # no RESPACK: energies stay absolute
+    else:
+        if spinor:
+            raise ValueError("SOC (noncolin) data cannot be used with dir_wfn: RESPACK convert is spin=0 only")
+        dw = respack_io.load_dir_wfn(cfg.dir_wfn)
+        _ecut_line1, ef_ha, _etot = respack_io.read_bandcalc(cfg.dir_wfn)
+        if dw.nb < cfg.ib_end:
+            raise ValueError(f"dir-wfn nb={dw.nb} must be >= ib_end={cfg.ib_end}")
     ef_ev = ef_ha * hev
 
-    save_dir = Path(str(cfg.nscf_wannier_prefix) + ".save")
-    info = qe.parse_xml_info(save_dir)
+    info = qe.parse_xml_info(save_dir, allow_noncolin=True)
     if info.nbnd < cfg.ib_end + 8:
         raise ValueError(f"nscf_wannier nbnd={info.nbnd} must be >= ib_end+8={cfg.ib_end + 8}")
-    if dw.nb < cfg.ib_end:
-        raise ValueError(f"dir-wfn nb={dw.nb} must be >= ib_end={cfg.ib_end}")
 
     wsec = dict(cfg.wannierise)
     outer_max = float(wsec.get("outer_max", np.inf))
@@ -81,13 +90,33 @@ def run_wannierise(cfg) -> dict:
     # ponytail: no degeneracy check at ib_end; outer_max < band ib_end+1 above keeps split
     # multiplets out of the window, and WB's check_irreps validates the selected blocks.
 
+    lattice, positions, names = qe.output_structure(save_dir)
+    spacegroup = SpaceGroup.from_cell(
+        real_lattice=lattice * BOHR,
+        positions=positions,
+        typat=[sorted(set(names)).index(n) for n in names],
+        spinor=spinor,
+        include_TR=cfg.include_TR,
+    )
     bs = BandStructure.from_espresso(
         prefix=str(cfg.nscf_wannier_prefix),
         IBstart=cfg.ib_start - 1,
         IBend=cfg.ib_end,
         EF=ef_ev,
-        include_TR=False,
+        spacegroup=spacegroup,
+        read_kpoints=False,
     )
+    read_kpoint = bs.kpoint_getter
+
+    def read_kpoint_own_wf(*args, **kwargs):
+        # irrep keeps WF[IBstart:IBend] as a view of all nbnd bands; copy so the rest can be freed.
+        kp, kw = read_kpoint(*args, **kwargs)
+        if kp.WF is not None:
+            kp.WF = kp.WF.copy()
+        return kp, kw
+
+    bs.kpoint_getter = read_kpoint_own_wf
+    bs.read_all_kpoints()
 
     projections = []
     for pcfg in cfg.projections:
@@ -106,8 +135,9 @@ def run_wannierise(cfg) -> dict:
         projections=ps,
         irreducible=False,
         ecut_sym=cfg.ecut_sym,
-        files=("mmn", "eig", "amn", "symmetrizer", "bkvec"),
+        files=("mmn", "eig", "amn", "symmetrizer", "bkvec") + (("spn",) if spinor and cfg.w90 else ()),
     )
+    del bs
 
     sig = inspect.signature(wb.wannierise).parameters
     kw = {"sitesym": True}
@@ -164,6 +194,9 @@ def run_wannierise(cfg) -> dict:
         "ib_end": cfg.ib_end,
         "num_bands": cfg.ib_end - cfg.ib_start + 1,
         "num_wann": int(chk.num_wann),
+        "spinor": spinor,
+        "include_TR": cfg.include_TR,
+        "spacegroup_size": int(spacegroup.size),
         "qe_band_indices": list(range(cfg.ib_start - 1, cfg.ib_end)),
         "ef_ha": ef_ha,
         "ef_ev": ef_ev,
@@ -198,6 +231,11 @@ def run_wannierise(cfg) -> dict:
     with tmp_meta.open("w") as f:
         json.dump(meta, f, indent=2, sort_keys=True)
     os.replace(tmp_meta, meta_path)
+
+    if cfg.w90:
+        from . import w90
+
+        w90.write_w90(wd, str(cfg.seedname), ef_ev, cfg.w90_band_kpt)
 
     print(
         f"wb2respack wannierise: converged={converged} n_iter={n_iter} "

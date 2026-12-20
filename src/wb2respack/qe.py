@@ -66,7 +66,7 @@ def eig_hash(eig_ha) -> str:
     return h.hexdigest()
 
 
-def parse_xml_info(save_dir) -> XmlInfo:
+def parse_xml_info(save_dir, allow_noncolin: bool = False) -> XmlInfo:
     save_dir = Path(save_dir)
     xml_path = save_dir / "data-file-schema.xml"
     if not xml_path.is_file():
@@ -77,7 +77,7 @@ def parse_xml_info(save_dir) -> XmlInfo:
 
     noncolin = outp.find("magnetization")
     if noncolin is not None:
-        if (noncolin.find("noncolin").text or "").strip().lower() == "true":
+        if not allow_noncolin and (noncolin.find("noncolin").text or "").strip().lower() == "true":
             raise ValueError("noncollinear/SOC QE output is not supported")
         if (noncolin.find("lsda").text or "").strip().lower() == "true":
             raise ValueError("spin-polarised (LSDA) QE output is not supported")
@@ -137,6 +137,25 @@ def parse_xml_info(save_dir) -> XmlInfo:
         eig_ha_hash=eig_hash(eig_ha),
         diago_full_acc=diago_true,
     )
+
+
+def output_structure(save_dir):
+    """Lattice (bohr), fractional positions and species names of the <output> structure.
+
+    irrep reads <input>, which holds only the inequivalent atoms when pw.x ran with
+    `space_group`/`crystal_sg`; <output> has the expanded cell.
+    """
+    root = ET.parse(Path(save_dir) / "data-file-schema.xml").getroot()
+    st = root.find("output/atomic_structure")
+    lattice = np.array([st.find(f"cell/a{i}").text.split() for i in (1, 2, 3)], dtype=float)
+    atoms = st.findall("atomic_positions/atom")
+    cart = np.array([a.text.split() for a in atoms], dtype=float)
+    return lattice, cart @ np.linalg.inv(lattice), [a.attrib["name"] for a in atoms]
+
+
+def is_noncolin(save_dir) -> bool:
+    root = ET.parse(Path(save_dir) / "data-file-schema.xml").getroot()
+    return (root.findtext("output/magnetization/noncolin") or "").strip().lower() == "true"
 
 
 def check_fingerprint(meta: dict, save_dir) -> None:

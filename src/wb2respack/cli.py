@@ -20,6 +20,7 @@ def main(argv=None) -> int:
             from . import qe
 
             cfg = load_config(args.config, validate_orbitals=False)
+            cfg.require_respack("pp")
             qe.run_pp(cfg)
         elif args.command == "wannierise":
             from . import wb_runner
@@ -30,6 +31,7 @@ def main(argv=None) -> int:
             from . import convert
 
             cfg = load_config(args.config, validate_orbitals=False)
+            cfg.require_respack("convert")
             convert.run_convert(cfg)
     except Exception as exc:
         print(f"wb2respack {args.command}: error: {exc}", file=sys.stderr)
