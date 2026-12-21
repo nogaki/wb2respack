@@ -153,6 +153,16 @@ def output_structure(save_dir):
     return lattice, cart @ np.linalg.inv(lattice), [a.attrib["name"] for a in atoms]
 
 
+def read_filband_kpoints(path, save_dir) -> np.ndarray:
+    """k points of a bands.x `filband` file (cartesian, 2pi/alat) in reduced coordinates of save_dir's cell."""
+    text = Path(path).read_text()
+    nbnd, nks = (int(x) for x in re.search(r"nbnd=\s*(\d+),\s*nks=\s*(\d+)", text).groups())
+    kcart = np.array(text.split("/", 1)[1].split(), dtype=float).reshape(nks, 3 + nbnd)[:, :3]
+    st = ET.parse(Path(save_dir) / "data-file-schema.xml").getroot().find("output/atomic_structure")
+    lattice = np.array([st.find(f"cell/a{i}").text.split() for i in (1, 2, 3)], dtype=float)
+    return kcart @ (lattice / float(st.attrib["alat"])).T
+
+
 def is_noncolin(save_dir) -> bool:
     root = ET.parse(Path(save_dir) / "data-file-schema.xml").getroot()
     return (root.findtext("output/magnetization/noncolin") or "").strip().lower() == "true"

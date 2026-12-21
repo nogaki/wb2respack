@@ -160,6 +160,7 @@ Relative paths are resolved from the directory of the TOML file.
 | `wannierberri.include_TR` | add time reversal to the symmetry group (default `false`) |
 | `wannierberri.orbital_shells` | extra orbital shells, name -> list of WannierBerri orbitals (e.g. `dE = ["dx2-y2", "dxy"]`) |
 | `w90.band_kpt` | Wannier90 `_band.kpt` file; writes `<seedname>_band.dat` |
+| `w90.band_qe` | instead of `band_kpt`: QE bands.x `filband` file; `_band.dat` on the same k points as the DFT bands |
 | `[[wannierberri.projections]]` | `position_frac` and `orbitals` (WannierBerri names, e.g. `s`, `t2g`) |
 | `convert.*_tol` | quality-gate tolerances |
 

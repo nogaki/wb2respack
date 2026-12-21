@@ -235,7 +235,8 @@ def run_wannierise(cfg) -> dict:
     if cfg.w90:
         from . import w90
 
-        w90.write_w90(wd, str(cfg.seedname), ef_ev, cfg.w90_band_kpt)
+        band_k = None if cfg.w90_band_qe is None else qe.read_filband_kpoints(cfg.w90_band_qe, save_dir)
+        w90.write_w90(wd, str(cfg.seedname), ef_ev, cfg.w90_band_kpt, band_k)
 
     print(
         f"wb2respack wannierise: converged={converged} n_iter={n_iter} "

@@ -48,6 +48,7 @@ class Config:
     orbital_shells: dict
     w90: bool
     w90_band_kpt: Path | None
+    w90_band_qe: Path | None
     overlap_unitarity_tol: float
     wfn_orthonorm_tol: float
     projection_residual_tol: float
@@ -210,6 +211,7 @@ def load_config(path, *, validate_orbitals: bool = True) -> Config:
         orbital_shells={k: tuple(v) for k, v in shells.items()},
         w90=w90 is not None,
         w90_band_kpt=opt_path(w90, "band_kpt") if w90 else None,
+        w90_band_qe=opt_path(w90, "band_qe") if w90 else None,
         overlap_unitarity_tol=float(c.get("overlap_unitarity_tol", 1e-4)),
         wfn_orthonorm_tol=float(c.get("wfn_orthonorm_tol", 1e-6)),
         projection_residual_tol=float(c.get("projection_residual_tol", 1e-3)),
@@ -225,6 +227,8 @@ def load_config(path, *, validate_orbitals: bool = True) -> Config:
         if getattr(cfg, tol_name) <= 0:
             raise ValueError(f"convert.{tol_name} must be > 0")
 
+    if cfg.w90_band_kpt is not None and cfg.w90_band_qe is not None:
+        raise ValueError("give only one of w90.band_kpt and w90.band_qe")
     if validate_orbitals:
         _validate_orbitals(cfg.projections, cfg.orbital_shells)
     return cfg

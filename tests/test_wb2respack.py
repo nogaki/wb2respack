@@ -268,9 +268,12 @@ def test_output_structure_reads_expanded_cell(tmp_path):
     (save / "data-file-schema.xml").write_text(
         f"""<root><input><atomic_structure>{cell}<atomic_positions>
 <atom name="Te">0 0 0</atom></atomic_positions></atomic_structure></input>
-<output><magnetization><noncolin>true</noncolin></magnetization><atomic_structure>{cell}<atomic_positions>
+<output><magnetization><noncolin>true</noncolin></magnetization><atomic_structure alat="1.0">{cell}<atomic_positions>
 <atom name="Te">0 0 0</atom><atom name="Te">1 1 1</atom></atomic_positions></atomic_structure></output></root>"""
     )
+    band = tmp_path / "x.band"  # bands.x filband: k in cartesian 2pi/alat (alat = 1 bohr here)
+    band.write_text(" &plot nbnd=   2, nks=     2 /\n 0.0 0.0 0.0\n 1.0 2.0\n 0.25 0.0 0.0\n 1.5 2.5\n")
+    assert np.allclose(qe.read_filband_kpoints(band, save), [[0, 0, 0], [0.5, 0, 0]])
     lattice, pos, names = qe.output_structure(save)
     assert names == ["Te", "Te"]
     assert np.allclose(pos, [[0, 0, 0], [0.5, 0.5, 0.5]])

@@ -81,8 +81,8 @@ def write_text_files(wd, seed: str, ef_ev: float) -> None:
             raise RuntimeError(f"{seed}.{key} read back differs from memory by {err:.1e}")
 
 
-def write_w90(wd, seed: str, ef_ev: float, band_kpt=None) -> None:
-    """Text files, <seed>_hr.dat and (if band_kpt, a Wannier90 _band.kpt file) <seed>_band.dat."""
+def write_w90(wd, seed: str, ef_ev: float, band_kpt=None, band_k_red=None) -> None:
+    """Text files, <seed>_hr.dat and <seed>_band.dat on band_kpt (Wannier90 _band.kpt file) or band_k_red."""
     import wannierberri as wb
     from wannierberri.grid import Path as KPath
 
@@ -92,10 +92,10 @@ def write_w90(wd, seed: str, ef_ev: float, band_kpt=None) -> None:
     system.set_R_mat("Ham", ef_ev * np.eye(system.num_wann, dtype=complex), R=[0, 0, 0], add=True)
     system.to_hr_file(seedname=seed)
 
-    if band_kpt is not None:
-        kpt = np.loadtxt(band_kpt, skiprows=1, ndmin=2)[:, :3]
+    kpt = np.loadtxt(band_kpt, skiprows=1, ndmin=2)[:, :3] if band_kpt is not None else band_k_red
+    if kpt is not None:
         res = wb.evaluate_k_path(system, path=KPath(system, k_list=kpt), parallel=False)
         dk = np.linalg.norm(np.diff(kpt, axis=0) @ system.recip_lattice, axis=1)
         write_band_dat(seed + "_band.dat", np.concatenate([[0.0], np.cumsum(dk)]), res.get_data(quantity="Energy"))
     print(f"wb2respack: wrote Wannier90-format files {Path(seed).name}.{{eig,amn,mmn}}, _hr.dat"
-          + (", _band.dat" if band_kpt is not None else ""))
+          + (", _band.dat" if kpt is not None else ""))
