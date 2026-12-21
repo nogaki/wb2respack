@@ -46,8 +46,9 @@ basis that RESPACK uses.
 - `pp` runs RESPACK's `qe2respack.py` when `dir-wfn/` does not exist. It writes
   `nscf_wannier.in` from `nscf.in` with `nosym`, `noinv`, `diago_full_acc` and
   the full-BZ k list in RESPACK order.
-- `wannierise` runs `wannierberri.wannierise(sitesym=True, ...)`. It saves the
-  checkpoint only when the iteration converged.
+- `wannierise` runs `wannierberri.wannierise(sitesym=True, ...)`. It always saves
+  the checkpoint, but writes the provenance JSON (needed by `convert`) only when
+  the iteration converged.
 - `convert` checks that the checkpoint belongs to the same `nscf_wannier`
   wavefunctions, then checks orthonormality, the projection onto the `dir-wfn`
   bands and the Hamiltonian at every k point. It replaces `dir-wan/` only if
@@ -181,9 +182,21 @@ separate count for disentanglement and localisation.
 - The loop stops at the first iteration after `num_iter_converge` that meets
   the `conv_tol` test, and WannierBerri logs `Converged after N iterations`.
 - If the test never passes, the loop ends after `num_iter` iterations.
-  WannierBerri would still save the checkpoint. `wb2respack wannierise` saves
-  it only after a converged run and exits with an error otherwise. Set
-  `wannierberri.require_converged = false` to keep an unconverged result.
+  `wb2respack wannierise` then keeps `<seedname>.chk.npz`, deletes any old
+  `<seedname>.wb2respack.json`, and exits with an error. Set
+  `wannierberri.require_converged = false` to accept an unconverged result.
+
+### Checkpoints and restart (`[wannierberri]`)
+
+| Key | Default | Meaning |
+|---|---|---|
+| `checkpoint_every` | none | Run the loop in chunks of this many iterations and overwrite `<seedname>.chk.npz` (atomically) after each chunk, so a job killed by the time limit loses at most one chunk. Must be larger than `num_iter_converge + 1`. |
+| `restart` | `false` | Start from `<seedname>.chk.npz` instead of the projections. The checkpoint must have the same k points, band range and number of Wannier functions. `num_iter` counts the iterations of this run only. |
+
+- Each chunk, and each restart, resets WannierBerri's Z mixing and localisation
+  rotation. The disentangled subspace and the gauge are kept, so the result
+  converges to the same state, but not along the same iterations as one long run.
+- Do not set `wannierise.init`; `restart` sets it.
 - `num_iter` must be larger than `num_iter_converge + 1`; the config loader
   rejects other values.
 - The test looks at centres and spreads, not at the change of the spread

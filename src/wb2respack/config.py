@@ -42,6 +42,8 @@ class Config:
     ib_end: int
     ecut_sym: float
     require_converged: bool
+    checkpoint_every: int | None
+    restart: bool
     include_TR: bool
     wannierise: dict
     projections: tuple[ProjectionCfg, ...]
@@ -165,6 +167,13 @@ def load_config(path, *, validate_orbitals: bool = True) -> Config:
         raise ValueError(
             f"wannierise.num_iter={num_iter} must be > num_iter_converge+1={num_iter_converge + 1}"
         )
+    checkpoint_every = int(w["checkpoint_every"]) if "checkpoint_every" in w else None
+    if checkpoint_every is not None and checkpoint_every <= num_iter_converge + 1:
+        raise ValueError(
+            f"wannierberri.checkpoint_every={checkpoint_every} must be > num_iter_converge+1={num_iter_converge + 1}"
+        )
+    if "init" in wsec:
+        raise ValueError("wannierise.init is set by wb2respack; use wannierberri.restart = true to resume")
 
     raw_projs = w.get("projections")
     if not isinstance(raw_projs, list) or not raw_projs:
@@ -205,6 +214,8 @@ def load_config(path, *, validate_orbitals: bool = True) -> Config:
         ib_end=ib_end,
         ecut_sym=float(w.get("ecut_sym", 100.0)),
         require_converged=bool(w.get("require_converged", True)),
+        checkpoint_every=checkpoint_every,
+        restart=bool(w.get("restart", False)),
         include_TR=bool(w.get("include_TR", False)),
         wannierise=dict(wsec),
         projections=tuple(projections),

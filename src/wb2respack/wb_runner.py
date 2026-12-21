@@ -147,6 +147,30 @@ def run_wannierise(cfg) -> dict:
         raise ValueError(f"unknown [wannierberri.wannierise] keys: {bad}")
     kw["savechk"] = False
 
+    chk_path = Path(str(cfg.seedname) + ".chk")
+    saved_chk = Path(str(chk_path) + ".npz")
+    meta_path = Path(str(cfg.seedname) + ".wb2respack.json")
+    if cfg.restart:
+        from wannierberri.w90files.chk import CheckPoint
+
+        if not saved_chk.is_file():
+            raise FileNotFoundError(f"wannierberri.restart = true but no checkpoint: {saved_chk}")
+        old = CheckPoint.from_npz(str(saved_chk))
+        want = (wd.mmn.NK, wd.mmn.NB, wd.amn.NW)
+        if (old.num_kpts, old.num_bands, old.num_wann) != want:
+            raise ValueError(
+                f"{saved_chk} has (nk, num_bands, num_wann)={(old.num_kpts, old.num_bands, old.num_wann)}, "
+                f"this run needs {want}"
+            )
+        wd.set_file("chk", old, overwrite=True)  # from_bandstructure already set an empty one
+
+    def save_chk():
+        # Atomic: a job killed while writing keeps the previous checkpoint.
+        chk_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = Path(str(cfg.seedname) + ".chk.tmp")
+        wd.get_file("chk").to_npz(str(tmp), compressed=True)
+        os.replace(str(tmp) + ".npz", saved_chk)
+
     messages = []
 
     class _MemHandler(logging.Handler):
@@ -156,31 +180,42 @@ def run_wannierise(cfg) -> dict:
     logger = logging.getLogger("wannierberri")
     handler = _MemHandler()
     logger.addHandler(handler)
+    num_iter = int(kw.get("num_iter", 1000))
+    step = cfg.checkpoint_every or num_iter
+    init = "restart" if cfg.restart else "amn"
+    done = 0
+    n_iter = None
+    # The old provenance would not match the checkpoint this run overwrites.
+    meta_path.unlink(missing_ok=True)
     try:
-        try:
-            wb.wannierise(wd, **kw)
-        except IrrepsIncompatibleError as exc:
-            raise RuntimeError(f"SAWF irreps check failed: {exc}") from exc
+        # ponytail: restarting each chunk resets WB's Z mixing and localisation rotation,
+        # so a chunked run is not bit-identical to one long run; the subspace and gauge are kept.
+        while done < num_iter and n_iter is None:
+            chunk = min(step, num_iter - done)
+            messages.clear()
+            try:
+                wb.wannierise(wd, **{**kw, "num_iter": chunk, "init": init})
+            except IrrepsIncompatibleError as exc:
+                raise RuntimeError(f"SAWF irreps check failed: {exc}") from exc
+            for msg in messages:
+                m = re.search(r"Converged after (\d+) iterations", msg)
+                if m:
+                    n_iter = done + int(m.group(1))
+            done = n_iter if n_iter is not None else done + chunk
+            init = "restart"
+            save_chk()
+            print(f"wb2respack wannierise: {done}/{num_iter} iterations, checkpoint {saved_chk}", flush=True)
     finally:
         logger.removeHandler(handler)
 
-    n_iter = None
-    for msg in messages:
-        m = re.search(r"Converged after (\d+) iterations", msg)
-        if m:
-            n_iter = int(m.group(1))
     converged = n_iter is not None
     if not converged and cfg.require_converged:
         raise RuntimeError(
-            f"wannierise did not converge within {kw.get('num_iter')} iterations; "
-            "refusing to write chk.npz / provenance"
+            f"wannierise did not converge within {num_iter} iterations; {saved_chk} kept for "
+            "wannierberri.restart = true, no provenance written"
         )
 
     chk = wd.get_file("chk")
-    chk_path = Path(str(cfg.seedname) + ".chk")
-    chk_path.parent.mkdir(parents=True, exist_ok=True)
-    chk.to_npz(str(chk_path), compressed=True)
-    saved_chk = Path(str(chk_path) + ".npz")
 
     frozen_mask = None
     if hasattr(chk, "frozen_bands") and chk.frozen_bands is not None:
@@ -226,7 +261,6 @@ def run_wannierise(cfg) -> dict:
             for p in cfg.projections
         ],
     }
-    meta_path = Path(str(cfg.seedname) + ".wb2respack.json")
     tmp_meta = meta_path.with_suffix(meta_path.suffix + ".tmp")
     with tmp_meta.open("w") as f:
         json.dump(meta, f, indent=2, sort_keys=True)

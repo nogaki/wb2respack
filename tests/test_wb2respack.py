@@ -425,3 +425,54 @@ band_kpt = "{kpt}"
     assert meta["convergence"]["converged"] is True
     _check_band_dat_gamma(tmp_path / "te", save, 7, 24)
     assert (tmp_path / "te.spn").is_file()
+
+
+def test_unconverged_checkpoint_and_restart(tmp_path, monkeypatch):
+    """An unconverged run keeps chk.npz (no provenance); restart = true resumes from it in chunks."""
+    fixture = FIXTURES / "si"
+    if not fixture.is_dir():
+        pytest.skip(f"fixture not available: {fixture}")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("NUMBA_CACHE_DIR", str(tmp_path / ".numba_cache"))
+    from wb2respack import wb_runner
+
+    kpt = _write_band_kpt(tmp_path)
+    ef = respack_io.read_bandcalc(fixture / "dir-wfn")[1] * 27.211386245988
+
+    def run(seed, wb_extra, num_iter, conv_tol):
+        conf = tmp_path / f"{seed}.toml"
+        conf.write_text(f"""
+[base]
+nscf_wannier_prefix = "{fixture / 'tmp_wan' / 'si'}"
+seedname = "{tmp_path / seed}"
+[wannierberri]
+ib_start = 1
+ib_end = 4
+{wb_extra}
+[wannierberri.wannierise]
+froz_min = {ef - 100}
+froz_max = {ef - 3}
+outer_min = {ef - 100}
+outer_max = {ef + 0.5}
+num_iter = {num_iter}
+conv_tol = {conv_tol}
+mix_ratio_z = 0.5
+[[wannierberri.projections]]
+position_frac = [0.125, 0.125, 0.125]
+orbitals = ["s"]
+[w90]
+band_kpt = "{kpt}"
+""")
+        return wb_runner.run_wannierise(config_mod.load_config(conf))
+
+    ref = run("ref", "", 1000, 1e-9)
+    with pytest.raises(RuntimeError, match="did not converge"):
+        run("a", "checkpoint_every = 5", 12, 1e-30)  # chunks 5, 5, 2
+    assert (tmp_path / "a.chk.npz").is_file() and not (tmp_path / "a.wb2respack.json").exists()
+    meta = run("a", "restart = true", 1000, 1e-9)
+    assert meta["convergence"]["converged"] is True
+    assert meta["convergence"]["n_iter"] < ref["convergence"]["n_iter"]  # resumed, not from amn
+    assert np.allclose(meta["convergence"]["spreads"], ref["convergence"]["spreads"], atol=1e-6)
+    assert np.allclose(_read_band_dat(tmp_path / "a_band.dat"), _read_band_dat(tmp_path / "ref_band.dat"), atol=1e-5)
+    with pytest.raises(FileNotFoundError, match="no checkpoint"):
+        run("b", "restart = true", 1000, 1e-9)
