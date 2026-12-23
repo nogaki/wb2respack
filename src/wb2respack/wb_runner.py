@@ -150,16 +150,25 @@ def run_wannierise(cfg) -> dict:
     chk_path = Path(str(cfg.seedname) + ".chk")
     saved_chk = Path(str(chk_path) + ".npz")
     meta_path = Path(str(cfg.seedname) + ".wb2respack.json")
-    if cfg.restart:
+    if cfg.restart or cfg.init_w90_chk is not None:
         from wannierberri.w90files.chk import CheckPoint
 
-        if not saved_chk.is_file():
-            raise FileNotFoundError(f"wannierberri.restart = true but no checkpoint: {saved_chk}")
-        old = CheckPoint.from_npz(str(saved_chk))
+        if cfg.restart:
+            src = saved_chk
+            if not src.is_file():
+                raise FileNotFoundError(f"wannierberri.restart = true but no checkpoint: {src}")
+            old = CheckPoint.from_npz(str(src))
+        else:
+            # Wannier90 MLWF gauge as the starting point; the W90 run must use these bands, k points and WF order.
+            src = Path(str(cfg.init_w90_chk) + ".chk")
+            old = CheckPoint.from_w90_file(str(cfg.init_w90_chk))
+            dk = (np.asarray(old.kpt_red) - np.asarray(wd.bkvec.kpt_red) + 0.5) % 1 - 0.5
+            if np.abs(dk).max() > 1e-6:
+                raise ValueError(f"{src}: k points differ from the nscf k points (max {np.abs(dk).max():.1e})")
         want = (wd.mmn.NK, wd.mmn.NB, wd.amn.NW)
         if (old.num_kpts, old.num_bands, old.num_wann) != want:
             raise ValueError(
-                f"{saved_chk} has (nk, num_bands, num_wann)={(old.num_kpts, old.num_bands, old.num_wann)}, "
+                f"{src} has (nk, num_bands, num_wann)={(old.num_kpts, old.num_bands, old.num_wann)}, "
                 f"this run needs {want}"
             )
         wd.set_file("chk", old, overwrite=True)  # from_bandstructure already set an empty one
@@ -182,7 +191,7 @@ def run_wannierise(cfg) -> dict:
     logger.addHandler(handler)
     num_iter = int(kw.get("num_iter", 1000))
     step = cfg.checkpoint_every or num_iter
-    init = "restart" if cfg.restart else "amn"
+    init = "restart" if cfg.restart or cfg.init_w90_chk is not None else "amn"
     done = 0
     n_iter = None
     # The old provenance would not match the checkpoint this run overwrites.

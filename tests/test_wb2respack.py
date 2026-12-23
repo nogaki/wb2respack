@@ -476,3 +476,38 @@ band_kpt = "{kpt}"
     assert np.allclose(_read_band_dat(tmp_path / "a_band.dat"), _read_band_dat(tmp_path / "ref_band.dat"), atol=1e-5)
     with pytest.raises(FileNotFoundError, match="no checkpoint"):
         run("b", "restart = true", 1000, 1e-9)
+
+    # Start from a Wannier90 checkpoint (written here from the converged reference gauge).
+    _write_w90_chk(tmp_path / "w90ref", tmp_path / "ref.chk.npz")
+    meta = run("c", f'init_w90_chk = "{tmp_path / "w90ref"}"', 1000, 1e-9)
+    assert meta["convergence"]["n_iter"] < ref["convergence"]["n_iter"]
+    assert np.allclose(meta["convergence"]["spreads"], ref["convergence"]["spreads"], atol=1e-6)
+
+
+def _write_w90_chk(seed: Path, chk_npz: Path) -> None:
+    """Minimal Wannier90 .chk (no disentanglement) with the gauge of a wb2respack chk.npz."""
+    from scipy.io import FortranFile
+    from wannierberri.w90files.chk import CheckPoint
+
+    c = CheckPoint.from_npz(str(chk_npz))
+    nk, nw = c.num_kpts, c.num_wann
+    assert c.num_bands == nw
+    lat = np.asarray(c.real_lattice, float)
+    with FortranFile(str(seed) + ".chk", "w") as f:
+        f.write_record(np.frombuffer(b"written by test".ljust(33), dtype="S1"))
+        f.write_record(np.array([nw], "i4"))
+        f.write_record(np.array([0], "i4"))
+        f.write_record(np.array([], "i4"))
+        f.write_record(lat.ravel(order="F"))
+        f.write_record((2 * np.pi * np.linalg.inv(lat).T).ravel(order="F"))
+        f.write_record(np.array([nk], "i4"))
+        f.write_record(np.asarray(c.mp_grid, "i4"))
+        f.write_record(np.asarray(c.kpt_red, float).ravel())
+        f.write_record(np.array([8], "i4"))
+        f.write_record(np.array([nw], "i4"))
+        f.write_record(np.frombuffer(b"postwann".ljust(20), dtype="S1"))
+        f.write_record(np.array([0], "i4"))
+        f.write_record(np.array([c.v_matrix[ik] for ik in range(nk)]).swapaxes(1, 2).ravel())
+        f.write_record(np.zeros(1, complex))
+        f.write_record(np.asarray(c.wannier_centers_cart, float).ravel())
+        f.write_record(np.asarray(c.wannier_spreads, float))

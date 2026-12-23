@@ -44,6 +44,7 @@ class Config:
     require_converged: bool
     checkpoint_every: int | None
     restart: bool
+    init_w90_chk: Path | None
     include_TR: bool
     wannierise: dict
     projections: tuple[ProjectionCfg, ...]
@@ -216,6 +217,7 @@ def load_config(path, *, validate_orbitals: bool = True) -> Config:
         require_converged=bool(w.get("require_converged", True)),
         checkpoint_every=checkpoint_every,
         restart=bool(w.get("restart", False)),
+        init_w90_chk=opt_path(w, "init_w90_chk"),
         include_TR=bool(w.get("include_TR", False)),
         wannierise=dict(wsec),
         projections=tuple(projections),
@@ -228,6 +230,9 @@ def load_config(path, *, validate_orbitals: bool = True) -> Config:
         projection_residual_tol=float(c.get("projection_residual_tol", 1e-3)),
         hamiltonian_tol_ha=float(c.get("hamiltonian_tol_ha", 3e-6)),
     )
+
+    if cfg.restart and cfg.init_w90_chk is not None:
+        raise ValueError("wannierberri.restart and wannierberri.init_w90_chk are mutually exclusive")
 
     for tol_name in (
         "overlap_unitarity_tol",

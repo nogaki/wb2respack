@@ -192,11 +192,15 @@ separate count for disentanglement and localisation.
 |---|---|---|
 | `checkpoint_every` | none | Run the loop in chunks of this many iterations and overwrite `<seedname>.chk.npz` (atomically) after each chunk, so a job killed by the time limit loses at most one chunk. Must be larger than `num_iter_converge + 1`. |
 | `restart` | `false` | Start from `<seedname>.chk.npz` instead of the projections. The checkpoint must have the same k points, band range and number of Wannier functions. `num_iter` counts the iterations of this run only. |
+| `init_w90_chk` | none | Start from a Wannier90 checkpoint `<value>.chk` (path without `.chk`) instead of the projections, e.g. an MLWF run on the eig/amn/mmn that `[w90]` wrote for the same bands. The k points, band range and Wannier-function order must match; the SAWF localisation then makes the gauge symmetric. Not combined with `restart`. |
 
 - Each chunk, and each restart, resets WannierBerri's Z mixing and localisation
   rotation. The disentangled subspace and the gauge are kept, so the result
   converges to the same state, but not along the same iterations as one long run.
-- Do not set `wannierise.init`; `restart` sets it.
+- Do not set `wannierise.init`; `restart` and `init_w90_chk` set it.
+- WannierBerri's localisation jumps each U(k) to the best rotation for the previous neighbours. From the projections this can
+  oscillate between two states or stall far from the minimum. Starting from a Wannier90 MLWF gauge (`init_w90_chk`)
+  avoids that: for K2Cr3As3 SOC (20 WF) it gave a symmetric gauge with Omega 169.6 A^2 vs 166.9 A^2 unconstrained.
 - `num_iter` must be larger than `num_iter_converge + 1`; the config loader
   rejects other values.
 - The test looks at centres and spreads, not at the change of the spread
