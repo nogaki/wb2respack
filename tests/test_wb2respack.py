@@ -504,10 +504,12 @@ def test_write_chk_layout(tmp_path):
     mmn = SimpleNamespace(data={ik: rng.normal(size=(nnb, nw, nw)) + 1j * rng.normal(size=(nnb, nw, nw))
                                 for ik in range(nk)})
     seed = str(tmp_path / "x")
-    write_chk(chk, mmn, SimpleNamespace(NNB=nnb, neighbours=nb), seed)
+    sites = np.zeros((nw, 3))
+    write_chk(chk, mmn, SimpleNamespace(NNB=nnb, neighbours=nb), seed, sites)
 
     back = CheckPoint.from_w90_file(seed)
     assert all(np.allclose(back.v_matrix[ik], v[ik]) for ik in range(nk))
+    assert np.array_equal(back.wannier_centers_cart, sites)
     with FortranFile(seed + ".chk") as f:
         records = [f.read_record("u1") for _ in range(17)]
     m = records[14].view(complex).reshape((nw, nw, nnb, nk), order="F")

@@ -81,10 +81,12 @@ def write_text_files(wd, seed: str, ef_ev: float) -> None:
             raise RuntimeError(f"{seed}.{key} read back differs from memory by {err:.1e}")
 
 
-def write_chk(chk, mmn, bkvec, seed: str) -> None:
+def write_chk(chk, mmn, bkvec, seed: str, centers=None) -> None:
     """Wannier90 3.x unformatted <seed>.chk of the gauge in chk, verified by reading it back.
 
-    m_matrix is in the neighbour order of bkvec (that of the written .mmn).
+    m_matrix is in the neighbour order of bkvec (that of the written .mmn). centers (cartesian, A)
+    replace chk.wannier_centers_cart; Wannier90-style interpolation picks Wigner-Seitz images with
+    them, and site centres keep it symmetric when the spread centres of a site's WFs are not.
     """
     from scipy.io import FortranFile
     from wannierberri.w90files.chk import CheckPoint
@@ -94,6 +96,9 @@ def write_chk(chk, mmn, bkvec, seed: str) -> None:
         # shortcut: no disentanglement block; add lwindow/ndimwin/u_matrix_opt/omega_invariant when a model needs it
         raise NotImplementedError("Wannier90 .chk with disentanglement (num_bands > num_wann) is not written")
     v = np.array([chk.v_matrix[ik] for ik in range(nk)])
+    centers = np.asarray(chk.wannier_centers_cart if centers is None else centers, float)
+    # shortcut: m_matrix follows the .mmn neighbour order, not Wannier90's kmesh order; reorder before using
+    # this chk to restart Wannier90 localisation (WannierBerri and Wannier90 interpolation do not read it)
     m = np.array([[v[ik].conj().T @ mmn.data[ik][ib] @ v[bkvec.neighbours[ik][ib]] for ib in range(bkvec.NNB)]
                   for ik in range(nk)])
     i4 = lambda *x: np.array(x, "i4")  # noqa: E731
@@ -113,11 +118,11 @@ def write_chk(chk, mmn, bkvec, seed: str) -> None:
         f.write_record(i4(0))  # have_disentangled = .false.
         f.write_record(v.swapaxes(1, 2).ravel())  # u_matrix(i, j, k), i fastest
         f.write_record(m.swapaxes(2, 3).ravel())  # m_matrix(i, j, nn, k)
-        f.write_record(np.asarray(chk.wannier_centers_cart, float).ravel())
+        f.write_record(centers.ravel())
         f.write_record(np.asarray(chk.wannier_spreads, float))
     back = CheckPoint.from_w90_file(seed)
     err = max(abs(back.v_matrix[ik] - v[ik]).max() for ik in range(nk))
-    if err > 1e-12 or not np.allclose(back.wannier_centers_cart, chk.wannier_centers_cart, atol=1e-12):
+    if err > 1e-12 or not np.allclose(back.wannier_centers_cart, centers, atol=1e-12):
         raise RuntimeError(f"{seed}.chk read back differs from memory (gauge {err:.1e})")
 
 
@@ -130,7 +135,10 @@ def write_w90(wd, seed: str, ef_ev: float, band_kpt=None, band_k_red=None) -> No
     chk = wd.get_file("chk")
     has_chk = chk.num_bands == chk.num_wann
     if has_chk:
-        write_chk(chk, wd.mmn, wd.bkvec, seed)
+        amn = wd.amn
+        sites = getattr(amn, "atom_centers_red", None)
+        centers = None if sites is None else np.asarray(sites)[amn.wannier_to_atom_map] @ chk.real_lattice
+        write_chk(chk, wd.mmn, wd.bkvec, seed, centers)
 
     system = wb.System_R.from_wannierdata(wd, berry=False, fftlib="numpy", symmetrize=True)
     system.set_R_mat("Ham", ef_ev * np.eye(system.num_wann, dtype=complex), R=[0, 0, 0], add=True)
