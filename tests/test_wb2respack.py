@@ -424,7 +424,7 @@ band_kpt = "{kpt}"
     assert meta["spacegroup_size"] == 12  # P3_121 (6 ops) x time reversal
     assert meta["convergence"]["converged"] is True
     _check_band_dat_gamma(tmp_path / "te", save, 7, 24)
-    assert (tmp_path / "te.spn").is_file()
+    assert (tmp_path / "te.spn").is_file() and (tmp_path / "te.chk").is_file()
 
 
 def test_unconverged_checkpoint_and_restart(tmp_path, monkeypatch):
@@ -477,37 +477,42 @@ band_kpt = "{kpt}"
     with pytest.raises(FileNotFoundError, match="no checkpoint"):
         run("b", "restart = true", 1000, 1e-9)
 
-    # Start from a Wannier90 checkpoint (written here from the converged reference gauge).
-    _write_w90_chk(tmp_path / "w90ref", tmp_path / "ref.chk.npz")
-    meta = run("c", f'init_w90_chk = "{tmp_path / "w90ref"}"', 1000, 1e-9)
+    # Start from the Wannier90 checkpoint that [w90] wrote for the converged reference gauge.
+    meta = run("c", f'init_w90_chk = "{tmp_path / "ref"}"', 1000, 1e-9)
     assert meta["convergence"]["n_iter"] < ref["convergence"]["n_iter"]
     assert np.allclose(meta["convergence"]["spreads"], ref["convergence"]["spreads"], atol=1e-6)
 
 
-def _write_w90_chk(seed: Path, chk_npz: Path) -> None:
-    """Minimal Wannier90 .chk (no disentanglement) with the gauge of a wb2respack chk.npz."""
+
+def test_write_chk_layout(tmp_path):
+    """<seed>.chk reads back in WannierBerri; u_matrix and m_matrix follow Wannier90's Fortran order."""
+    from types import SimpleNamespace
+
     from scipy.io import FortranFile
     from wannierberri.w90files.chk import CheckPoint
 
-    c = CheckPoint.from_npz(str(chk_npz))
-    nk, nw = c.num_kpts, c.num_wann
-    assert c.num_bands == nw
-    lat = np.asarray(c.real_lattice, float)
-    with FortranFile(str(seed) + ".chk", "w") as f:
-        f.write_record(np.frombuffer(b"written by test".ljust(33), dtype="S1"))
-        f.write_record(np.array([nw], "i4"))
-        f.write_record(np.array([0], "i4"))
-        f.write_record(np.array([], "i4"))
-        f.write_record(lat.ravel(order="F"))
-        f.write_record((2 * np.pi * np.linalg.inv(lat).T).ravel(order="F"))
-        f.write_record(np.array([nk], "i4"))
-        f.write_record(np.asarray(c.mp_grid, "i4"))
-        f.write_record(np.asarray(c.kpt_red, float).ravel())
-        f.write_record(np.array([8], "i4"))
-        f.write_record(np.array([nw], "i4"))
-        f.write_record(np.frombuffer(b"postwann".ljust(20), dtype="S1"))
-        f.write_record(np.array([0], "i4"))
-        f.write_record(np.array([c.v_matrix[ik] for ik in range(nk)]).swapaxes(1, 2).ravel())
-        f.write_record(np.zeros(1, complex))
-        f.write_record(np.asarray(c.wannier_centers_cart, float).ravel())
-        f.write_record(np.asarray(c.wannier_spreads, float))
+    from wb2respack.w90 import write_chk
+
+    rng = np.random.default_rng(7)
+    nk, nw, nnb = 8, 3, 2
+    lat = np.array([[3.0, 0, 0], [-1.5, 2.6, 0], [0, 0, 5.0]])
+    kpt = np.array([[i, j, l] for i in (0, 0.5) for j in (0, 0.5) for l in (0, 0.5)])
+    v = {ik: _random_unitary(nw, rng) for ik in range(nk)}
+    chk = CheckPoint(real_lattice=lat, v_matrix=v, kpt_red=kpt, mp_grid=[2, 2, 2],
+                     wannier_centers_cart=rng.normal(size=(nw, 3)), wannier_spreads=rng.random(nw))
+    nb = {ik: rng.integers(nk, size=nnb) for ik in range(nk)}
+    mmn = SimpleNamespace(data={ik: rng.normal(size=(nnb, nw, nw)) + 1j * rng.normal(size=(nnb, nw, nw))
+                                for ik in range(nk)})
+    seed = str(tmp_path / "x")
+    write_chk(chk, mmn, SimpleNamespace(NNB=nnb, neighbours=nb), seed)
+
+    back = CheckPoint.from_w90_file(seed)
+    assert all(np.allclose(back.v_matrix[ik], v[ik]) for ik in range(nk))
+    with FortranFile(seed + ".chk") as f:
+        records = [f.read_record("u1") for _ in range(17)]
+    m = records[14].view(complex).reshape((nw, nw, nnb, nk), order="F")
+    ik, ib = 5, 1
+    assert np.allclose(m[:, :, ib, ik], v[ik].conj().T @ mmn.data[ik][ib] @ v[nb[ik][ib]])
+    assert records[9].view("i4")[0] == nnb and records[12].view("i4")[0] == 0
+    with pytest.raises(NotImplementedError):
+        write_chk(SimpleNamespace(num_kpts=1, num_wann=1, num_bands=2), mmn, None, seed)

@@ -1,4 +1,4 @@
-"""Wannier90-format outputs of a wannierised WannierData: text eig/amn/mmn/spn, _hr.dat, _band.dat.
+"""Wannier90-format outputs of a wannierised WannierData: text eig/amn/mmn/spn, .chk, _hr.dat, _band.dat.
 
 Energies are absolute (as pw2wannier90/Wannier90 write them): `ef_ev` is added back when
 wannierise ran relative to the dir-wfn Fermi level.
@@ -81,12 +81,56 @@ def write_text_files(wd, seed: str, ef_ev: float) -> None:
             raise RuntimeError(f"{seed}.{key} read back differs from memory by {err:.1e}")
 
 
+def write_chk(chk, mmn, bkvec, seed: str) -> None:
+    """Wannier90 3.x unformatted <seed>.chk of the gauge in chk, verified by reading it back.
+
+    m_matrix is in the neighbour order of bkvec (that of the written .mmn).
+    """
+    from scipy.io import FortranFile
+    from wannierberri.w90files.chk import CheckPoint
+
+    nk, nw = chk.num_kpts, chk.num_wann
+    if chk.num_bands != nw:
+        # shortcut: no disentanglement block; add lwindow/ndimwin/u_matrix_opt/omega_invariant when a model needs it
+        raise NotImplementedError("Wannier90 .chk with disentanglement (num_bands > num_wann) is not written")
+    v = np.array([chk.v_matrix[ik] for ik in range(nk)])
+    m = np.array([[v[ik].conj().T @ mmn.data[ik][ib] @ v[bkvec.neighbours[ik][ib]] for ib in range(bkvec.NNB)]
+                  for ik in range(nk)])
+    i4 = lambda *x: np.array(x, "i4")  # noqa: E731
+    with FortranFile(seed + ".chk", "w") as f:
+        f.write_record(np.frombuffer(f"wb2respack {datetime.now():%Y-%m-%d %H:%M}".ljust(33).encode(), "S1"))
+        f.write_record(i4(nw))  # num_bands
+        f.write_record(i4(0))  # num_exclude_bands
+        f.write_record(i4())
+        f.write_record(np.asarray(chk.real_lattice, float).ravel(order="F"))
+        f.write_record(np.asarray(chk.recip_lattice, float).ravel(order="F"))
+        f.write_record(i4(nk))
+        f.write_record(np.asarray(chk.mp_grid, "i4"))
+        f.write_record(np.asarray(chk.kpt_red, float).ravel())
+        f.write_record(i4(bkvec.NNB))
+        f.write_record(i4(nw))
+        f.write_record(np.frombuffer(b"postwann".ljust(20), "S1"))
+        f.write_record(i4(0))  # have_disentangled = .false.
+        f.write_record(v.swapaxes(1, 2).ravel())  # u_matrix(i, j, k), i fastest
+        f.write_record(m.swapaxes(2, 3).ravel())  # m_matrix(i, j, nn, k)
+        f.write_record(np.asarray(chk.wannier_centers_cart, float).ravel())
+        f.write_record(np.asarray(chk.wannier_spreads, float))
+    back = CheckPoint.from_w90_file(seed)
+    err = max(abs(back.v_matrix[ik] - v[ik]).max() for ik in range(nk))
+    if err > 1e-12 or not np.allclose(back.wannier_centers_cart, chk.wannier_centers_cart, atol=1e-12):
+        raise RuntimeError(f"{seed}.chk read back differs from memory (gauge {err:.1e})")
+
+
 def write_w90(wd, seed: str, ef_ev: float, band_kpt=None, band_k_red=None) -> None:
-    """Text files, <seed>_hr.dat and <seed>_band.dat on band_kpt (Wannier90 _band.kpt file) or band_k_red."""
+    """Text files, <seed>.chk, <seed>_hr.dat and <seed>_band.dat on band_kpt (Wannier90 _band.kpt file) or band_k_red."""
     import wannierberri as wb
     from wannierberri.grid import Path as KPath
 
     write_text_files(wd, seed, ef_ev)
+    chk = wd.get_file("chk")
+    has_chk = chk.num_bands == chk.num_wann
+    if has_chk:
+        write_chk(chk, wd.mmn, wd.bkvec, seed)
 
     system = wb.System_R.from_wannierdata(wd, berry=False, fftlib="numpy", symmetrize=True)
     system.set_R_mat("Ham", ef_ev * np.eye(system.num_wann, dtype=complex), R=[0, 0, 0], add=True)
@@ -97,5 +141,5 @@ def write_w90(wd, seed: str, ef_ev: float, band_kpt=None, band_k_red=None) -> No
         res = wb.evaluate_k_path(system, path=KPath(system, k_list=kpt), parallel=False)
         dk = np.linalg.norm(np.diff(kpt, axis=0) @ system.recip_lattice, axis=1)
         write_band_dat(seed + "_band.dat", np.concatenate([[0.0], np.cumsum(dk)]), res.get_data(quantity="Energy"))
-    print(f"wb2respack: wrote Wannier90-format files {Path(seed).name}.{{eig,amn,mmn}}, _hr.dat"
+    print(f"wb2respack: wrote Wannier90-format files {Path(seed).name}.{{eig,amn,mmn{',chk' if has_chk else ''}}}, _hr.dat"
           + (", _band.dat" if kpt is not None else ""))

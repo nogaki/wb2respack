@@ -103,6 +103,9 @@ With `[w90]`, `wannierise` also writes `<seedname>.eig/.amn/.mmn` (and `.spn` fo
 as Wannier90 text, `<seedname>_hr.dat`, and with `band_kpt` a `<seedname>_band.dat` in the
 Wannier90 `bands_plot` format. These energies are absolute in both modes. Each text file
 is read back with WannierBerri's reader and compared with the data in memory.
+Without disentanglement (`num_bands == num_wann`) it also writes the final gauge as an
+unformatted Wannier90 `<seedname>.chk` (`m_matrix` in the neighbour order of the `.mmn`),
+so Wannier90-based tools can read the symmetric gauge.
 
 The space group is built from the expanded atoms in the QE XML `<output>`, so runs with
 `space_group` / `crystal_sg` input work (irrep alone reads the inequivalent atoms of
